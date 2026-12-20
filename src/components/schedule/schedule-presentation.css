@@ -126,6 +126,39 @@
   line-height: 1.55;
 }
 
+.schedule-error-summary {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 2px solid #8a1f11;
+  border-radius: 0.65rem;
+  background: #fff4f2;
+  color: #5b120a;
+}
+
+.schedule-error-summary h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.schedule-error-summary ul,
+.schedule-field-errors {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.schedule-field-errors {
+  color: #8a1f11;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.schedule-field input[aria-invalid="true"],
+.schedule-field select[aria-invalid="true"],
+.schedule-confirmation input[aria-invalid="true"] {
+  outline: 2px solid #8a1f11;
+  outline-offset: 1px;
+}
+
 .schedule-confirmation {
   display: flex;
   align-items: flex-start;

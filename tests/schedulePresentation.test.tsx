@@ -67,7 +67,7 @@ describe("medication schedule presentation", () => {
     expect(markup).toContain('id="schedule-target-quantity"');
     expect(markup).not.toContain('id="schedule-daily-change"');
     expect(markup).toContain('id="schedule-approved"');
-    expect(markup).toContain("Review entered values");
+    expect(markup).toContain("Generate schedule");
   });
 
   it("renders matching summary, calendar, list, and print action", () => {
