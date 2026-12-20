@@ -10,67 +10,155 @@ import { ScheduleSetupForm } from "../src/components/schedule/ScheduleSetupForm"
 import type { SchedulePresentation } from "../src/components/schedule/types";
 
 const schedule: SchedulePresentation = {
-  direction: "increase",
-  mode: "target-date",
+  plan: "increase-hold-decrease",
+  planLabel: "Increase, hold, then decrease",
   startDate: "2026-03-31",
-  startQuantity: "1",
-  endDate: "2026-04-02",
-  endQuantity: "2",
-  quantityIncrement: "0.5",
-  quantityUnit: "tablets per day",
+  endDate: "2026-04-04",
+  dosesPerDay: 3,
+  quantityIncrement: "1",
+  startQuantity: "2",
+  endQuantity: "1",
+  startingDoses: [
+    { meal: "breakfast", quantity: "1" },
+    { meal: "dinner", quantity: "1" },
+  ],
+  endingDoses: [{ meal: "breakfast", quantity: "1" }],
+  peakDate: "2026-04-01",
+  peakQuantity: "3",
+  peakDoses: [
+    { meal: "breakfast", quantity: "1" },
+    { meal: "lunch", quantity: "1" },
+    { meal: "dinner", quantity: "1" },
+  ],
+  increase: {
+    everyDays: "1",
+    amount: "1",
+    targetTotal: "3",
+    startMeal: "dinner",
+  },
+  holdDays: 2,
+  decrease: {
+    everyDays: "1",
+    amount: "1",
+    targetTotal: "1",
+    startMeal: "breakfast",
+  },
   days: [
     {
       date: "2026-03-31",
-      quantity: "1",
+      doses: [
+        { meal: "breakfast", quantity: "1" },
+        { meal: "dinner", quantity: "1" },
+      ],
+      totalQuantity: "2",
+      phase: "start",
       isStartDay: true,
-      isTargetDay: false,
+      isPeakDay: false,
+      isEndDay: false,
     },
     {
       date: "2026-04-01",
-      quantity: "1.5",
+      doses: [
+        { meal: "breakfast", quantity: "1" },
+        { meal: "lunch", quantity: "1" },
+        { meal: "dinner", quantity: "1" },
+      ],
+      totalQuantity: "3",
+      phase: "increase",
       isStartDay: false,
-      isTargetDay: false,
+      isPeakDay: true,
+      isEndDay: false,
     },
     {
       date: "2026-04-02",
-      quantity: "2",
+      doses: [
+        { meal: "breakfast", quantity: "1" },
+        { meal: "lunch", quantity: "1" },
+        { meal: "dinner", quantity: "1" },
+      ],
+      totalQuantity: "3",
+      phase: "hold",
       isStartDay: false,
-      isTargetDay: true,
+      isPeakDay: false,
+      isEndDay: false,
+    },
+    {
+      date: "2026-04-03",
+      doses: [
+        { meal: "breakfast", quantity: "1" },
+        { meal: "lunch", quantity: "1" },
+      ],
+      totalQuantity: "2",
+      phase: "decrease",
+      isStartDay: false,
+      isPeakDay: false,
+      isEndDay: false,
+    },
+    {
+      date: "2026-04-04",
+      doses: [{ meal: "breakfast", quantity: "1" }],
+      totalQuantity: "1",
+      phase: "decrease",
+      isStartDay: false,
+      isPeakDay: false,
+      isEndDay: true,
     },
   ],
 };
 
 describe("medication schedule presentation", () => {
-  it("renders the full safety copy", () => {
+  it("explains the clinician-facing purpose and required review", () => {
     const markup = renderToStaticMarkup(<SafetyNotice />);
 
+    expect(markup).toContain("Clinician review required");
+    expect(markup).toContain("not patient self-service");
     expect(markup).toContain(
-      "This tool only calculates a schedule from values entered by the user.",
+      "it does not recommend doses or determine whether a medication plan is appropriate.",
     );
-    expect(markup).toContain(
-      "Use only a schedule prescribed or explicitly approved by a doctor or pharmacist.",
-    );
-    expect(markup).toContain(
-      "A mathematical progression is not a clinical recommendation.",
-    );
+    expect(markup).toContain("before sharing the calendar with a patient");
   });
 
-  it("shows only fields for the selected setup method", () => {
+  it("shows clinician-defined plan fields and only the active meal inputs", () => {
     const markup = renderToStaticMarkup(
       <ScheduleSetupForm
-        initialValues={{ mode: "target-date" }}
+        initialValues={{ dosesPerDay: "2", plan: "decrease" }}
         onSubmit={vi.fn()}
       />,
     );
 
-    expect(markup).toContain('id="schedule-target-date"');
-    expect(markup).toContain('id="schedule-target-quantity"');
-    expect(markup).not.toContain('id="schedule-daily-change"');
-    expect(markup).toContain('id="schedule-approved"');
-    expect(markup).toContain("Generate schedule");
+    expect(markup).toContain("For prescribing clinicians");
+    expect(markup).toContain("schedule-decreaseStartMeal");
+    expect(markup).toContain("schedule-startingDoseBreakfast");
+    expect(markup).toContain("schedule-startingDoseDinner");
+    expect(markup).not.toContain("schedule-startingDoseLunch");
+    expect(markup).toContain("Generate calendar");
+    expect(markup).not.toContain("schedule-approved");
   });
 
-  it("renders matching summary, calendar, list, and print action", () => {
+  it("lets a once-daily plan choose a time of day", () => {
+    const markup = renderToStaticMarkup(
+      <ScheduleSetupForm initialValues={{ dosesPerDay: "1" }} onSubmit={vi.fn()} />,
+    );
+
+    expect(markup).toContain("Time of day");
+    expect(markup).toContain("Breakfast");
+    expect(markup).toContain("Lunch");
+    expect(markup).toContain("Dinner");
+  });
+
+  it("uses a calendar end date instead of a target dose for date-ended increases", () => {
+    const markup = renderToStaticMarkup(
+      <ScheduleSetupForm
+        initialValues={{ plan: "increase-until-date" }}
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain('id="schedule-increaseEndDate"');
+    expect(markup).not.toContain('id="schedule-increaseTargetTotal"');
+  });
+
+  it("renders per-meal amounts and omits zero-dose meals from the calendar", () => {
     const markup = renderToStaticMarkup(
       <ScheduleResults
         schedule={schedule}
@@ -79,12 +167,11 @@ describe("medication schedule presentation", () => {
       />,
     );
 
-    expect(markup).toContain("Schedule summary");
-    expect(markup).toContain("March 2026");
-    expect(markup).toContain("April 2026");
-    expect(markup).toContain("1.5");
-    expect(markup).toContain("Start");
-    expect(markup).toContain("Target");
+    expect(markup).toContain("Increase, hold, then decrease");
+    expect(markup).toContain("Breakfast: 1 pill");
+    expect(markup).toContain("Dinner: 1 pill");
+    expect(markup).not.toContain("Lunch: 0 pills");
+    expect(markup).toContain("Increase target");
     expect(markup).toContain("Chronological list");
     expect(markup).toContain("Print / Save as PDF");
   });

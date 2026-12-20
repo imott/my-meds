@@ -34,18 +34,18 @@ export function ScheduleResults({
     <main className="schedule-page">
       <div className="schedule-content">
         <header className="schedule-page-header">
-          <p className="schedule-eyebrow">Medication schedule calculator</p>
-          <h1>Schedule results</h1>
-          <p>Review the entered parameters and displayed schedule values.</p>
+          <p className="schedule-eyebrow">Clinician-prepared calendar</p>
+          <h1>Medication schedule calendar</h1>
+          <p>
+            Review every date and meal dose before sharing this calendar with a
+            patient.
+          </p>
         </header>
 
         <SafetyNotice />
         <ScheduleSummary schedule={schedule} />
         <ScheduleCalendar days={schedule.days} />
-        <ScheduleList
-          days={schedule.days}
-          quantityUnit={schedule.quantityUnit}
-        />
+        <ScheduleList days={schedule.days} />
 
         <div className="schedule-actions schedule-no-print">
           <PrintScheduleButton onPrint={onPrint} />
