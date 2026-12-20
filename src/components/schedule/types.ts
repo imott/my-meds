@@ -4,7 +4,6 @@ export interface ScheduleSetupValues {
   startDate: string;
   meals: Meal[];
   startingDoses: Record<Meal, string>;
-  quantityIncrement: string;
   increaseEnabled: boolean;
   increaseEndpoint: "target" | "date";
   increaseEveryDays: string;
@@ -43,6 +42,7 @@ export interface ScheduleDayPresentation {
   isStartDay: boolean;
   isPeakDay: boolean;
   isEndDay: boolean;
+  isHoldDay: boolean;
 }
 
 export interface SchedulePresentation {
@@ -50,7 +50,6 @@ export interface SchedulePresentation {
   startDate: string;
   endDate: string;
   meals: Meal[];
-  quantityIncrement: string;
   startQuantity: string;
   endQuantity: string;
   startingDoses: DoseAtMeal[];

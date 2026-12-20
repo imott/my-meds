@@ -1,6 +1,6 @@
 import { addDays, format, isValid, parseISO } from "date-fns";
 import { useState, type FormEvent } from "react";
-import { getActiveMeals, isMeal, mealLabels, mealOrder } from "../../domain/mealUtils";
+import { getActiveMeals, mealLabels, mealOrder } from "../../domain/mealUtils";
 import type { Meal, ScheduleValidationError } from "../../domain/scheduleTypes";
 import { SafetyNotice } from "./SafetyNotice";
 import type { ScheduleSetupValues } from "./types";
@@ -25,7 +25,6 @@ function createDefaultValues(): ScheduleSetupValues {
       lunch: "0",
       dinner: "0",
     },
-    quantityIncrement: "0",
     increaseEnabled: true,
     increaseEndpoint: "target",
     increaseEveryDays: "1",
@@ -190,6 +189,9 @@ export function ScheduleSetupForm({
               aria-describedby={describedBy(amountField)}
               onChange={(event) => update(amountField, event.currentTarget.value)}
             />
+            <span className="schedule-help-text">
+              Half pills are supported (for example, 0.5).
+            </span>
             <FieldErrors
               field={amountField}
               errors={errorsFor(amountField)}
@@ -271,27 +273,27 @@ export function ScheduleSetupForm({
             </label>
           )}
 
-          <label className="schedule-field" htmlFor={fieldId(mealField)}>
-            <span>Start {phase === "increase" ? "adding" : "removing"} pills at</span>
-            <select
-              id={fieldId(mealField)}
-              name={mealField}
-              value={startMeal}
-              aria-invalid={errorsFor(mealField).length > 0}
-              aria-describedby={describedBy(mealField, mealHelpId)}
-              onChange={(event) => {
-                if (isMeal(event.currentTarget.value)) {
-                  update(mealField, event.currentTarget.value);
-                }
-              }}
-            >
-              {activeMeals.length === 0 && <option value="">Select a meal</option>}
+          <fieldset className="schedule-choice-group">
+            <legend>Start {phase === "increase" ? "adding" : "removing"} pills at</legend>
+            <div className="schedule-choice-options">
               {activeMeals.map((meal) => (
-                <option key={meal} value={meal}>
-                  {mealLabels[meal]}
-                </option>
+                <label className="schedule-choice" key={meal}>
+                  <input
+                    type="radio"
+                    name={mealField}
+                    value={meal}
+                    checked={startMeal === meal}
+                    aria-invalid={errorsFor(mealField).length > 0}
+                    aria-describedby={describedBy(mealField, mealHelpId)}
+                    onChange={() => update(mealField, meal)}
+                  />
+                  <span>{mealLabels[meal]}</span>
+                </label>
               ))}
-            </select>
+            </div>
+            {activeMeals.length === 0 && (
+              <span className="schedule-help-text">Select a meal time first.</span>
+            )}
             <span className="schedule-help-text" id={mealHelpId}>
               Each change rotates through selected meals from this starting
               meal; decreases skip meals already at zero.
@@ -301,7 +303,7 @@ export function ScheduleSetupForm({
               errors={errorsFor(mealField)}
               id={fieldId(mealField)}
             />
-          </label>
+          </fieldset>
         </div>
       </fieldset>
     );
@@ -456,36 +458,6 @@ export function ScheduleSetupForm({
                 );
               })}
 
-              <label
-                className="schedule-field"
-                htmlFor="schedule-quantity-increment"
-              >
-                <span>Dose step size (pills)</span>
-                <input
-                  id="schedule-quantity-increment"
-                  name="quantityIncrement"
-                  type="number"
-                  min="0"
-                  step="any"
-                  required
-                  inputMode="decimal"
-                  value={values.quantityIncrement}
-                  aria-invalid={errorsFor("quantityIncrement").length > 0}
-                  aria-describedby={describedBy("quantityIncrement")}
-                  onChange={(event) =>
-                    update("quantityIncrement", event.currentTarget.value)
-                  }
-                />
-                <span className="schedule-help-text">
-                  Smallest amount added or removed per change, such as 0.5 for
-                  half-pill steps.
-                </span>
-                <FieldErrors
-                  field="quantityIncrement"
-                  errors={errorsFor("quantityIncrement")}
-                  id={fieldId("quantityIncrement")}
-                />
-              </label>
             </div>
             <p className="schedule-help-text">
               Daily total means the sum of the doses at all selected meals. For

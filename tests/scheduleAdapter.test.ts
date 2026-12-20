@@ -13,7 +13,6 @@ const commonValues: ScheduleSetupValues = {
     lunch: "0",
     dinner: "1",
   },
-  quantityIncrement: "0.5",
   increaseEnabled: true,
   increaseEndpoint: "target",
   increaseEveryDays: "2",
@@ -101,6 +100,22 @@ describe("schedule adapter", () => {
     expect(input).not.toHaveProperty("decrease");
   });
 
+  it("derives pill precision from the entered doses and change amounts", () => {
+    const input = toScheduleInput({
+      ...commonValues,
+      startingDoses: {
+        breakfast: "0.25",
+        lunch: "0",
+        dinner: "0.25",
+      },
+      increaseTargetTotal: "2.5",
+      decreaseEnabled: false,
+    });
+
+    expect(input.quantityIncrement).toBe(0.25);
+    expect(input.increase?.amount).toBe(0.5);
+  });
+
   it("presents active meals, phase endpoints, and calendar days", () => {
     const input = toScheduleInput(commonValues);
     const presentation = toSchedulePresentation(input, {
@@ -122,6 +137,7 @@ describe("schedule adapter", () => {
           isStartDay: true,
           isPeakDay: false,
           isEndDay: false,
+          isHoldDay: false,
         },
         {
           date: "2026-03-08",
@@ -131,6 +147,7 @@ describe("schedule adapter", () => {
           isStartDay: false,
           isPeakDay: false,
           isEndDay: true,
+          isHoldDay: false,
         },
       ],
     });

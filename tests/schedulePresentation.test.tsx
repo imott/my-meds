@@ -15,7 +15,6 @@ const schedule: SchedulePresentation = {
   startDate: "2026-03-31",
   endDate: "2026-04-04",
   meals: ["breakfast", "lunch", "dinner"],
-  quantityIncrement: "0.5",
   startQuantity: "2",
   endQuantity: "1",
   startingDoses: [
@@ -55,6 +54,7 @@ const schedule: SchedulePresentation = {
       isStartDay: true,
       isPeakDay: false,
       isEndDay: false,
+      isHoldDay: false,
     },
     {
       date: "2026-04-01",
@@ -68,6 +68,7 @@ const schedule: SchedulePresentation = {
       isStartDay: false,
       isPeakDay: true,
       isEndDay: false,
+      isHoldDay: false,
     },
     {
       date: "2026-04-02",
@@ -81,6 +82,7 @@ const schedule: SchedulePresentation = {
       isStartDay: false,
       isPeakDay: false,
       isEndDay: false,
+      isHoldDay: true,
     },
     {
       date: "2026-04-03",
@@ -93,6 +95,7 @@ const schedule: SchedulePresentation = {
       isStartDay: false,
       isPeakDay: false,
       isEndDay: false,
+      isHoldDay: false,
     },
     {
       date: "2026-04-04",
@@ -102,6 +105,7 @@ const schedule: SchedulePresentation = {
       isStartDay: false,
       isPeakDay: false,
       isEndDay: true,
+      isHoldDay: false,
     },
   ],
 };
@@ -163,7 +167,6 @@ describe("medication schedule presentation", () => {
       new RegExp(`name="startDate" value="${format(new Date(), "yyyy-MM-dd")}"`),
     );
     expect(markup).toMatch(/name="startingDoseBreakfast"[^>]*value="0"/);
-    expect(markup).toMatch(/name="quantityIncrement"[^>]*value="0"/);
     expect(markup).toMatch(/name="increaseEveryDays"[^>]*value="1"/);
     expect(markup).toMatch(/name="decreaseEveryDays"[^>]*value="1"/);
     expect(markup).toMatch(/name="increaseAmount"[^>]*value="1"/);
@@ -212,7 +215,11 @@ describe("medication schedule presentation", () => {
     expect(markup).toContain('id="schedule-decreaseEndDate"');
     expect(markup).toContain("This is a cutoff");
     expect(markup).toContain("schedule-hold-days");
-    expect(markup).toContain("Dose step size (pills)");
+    expect(markup).toContain("Pills to add each time");
+    expect(markup).toContain("Half pills are supported (for example, 0.5).");
+    expect(markup).toContain('name="increaseStartMeal"');
+    expect(markup).not.toContain("Dose step size");
+    expect(markup).not.toContain("<select");
   });
 
   it("renders per-meal amounts and offers whole-page, calendar, and list printing", () => {
@@ -228,7 +235,11 @@ describe("medication schedule presentation", () => {
     expect(markup).toContain("Breakfast: 1 pill");
     expect(markup).toContain("Dinner: 1 pill");
     expect(markup).not.toContain("Lunch: 0 pills");
-    expect(markup).toContain("Increase target");
+    expect(markup).not.toContain('<th scope="col">Milestone</th>');
+    expect(markup).not.toContain("Increase target · End");
+    expect(markup).toContain('class="schedule-calendar-day is-hold-day"');
+    expect(markup).toContain('<tr class="is-hold-day">');
+    expect(markup).toContain("<strong>Breakfast: 1 pill</strong>");
     expect(markup).toContain("Chronological list");
     expect(markup).toContain("Print / Save whole page");
     expect(markup).toContain("Print calendar");
