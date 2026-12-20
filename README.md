@@ -6,14 +6,17 @@ medication regimen.
 
 ## Current status
 
-The browser app supports clinician-entered increase-through-date,
-increase-to-target, decrease-to-target, and increase/hold/decrease plans.
-Starting doses are set separately for each active meal: once daily uses a
-selected meal, twice daily uses breakfast and dinner, and three times daily
-uses breakfast, lunch, and dinner. Each pill increment rotates through active
-meals from the clinician's selected starting meal; decreases skip meals
-already at zero. The generated calendar lists only meals with a positive dose
-and also provides a printable chronological list.
+The browser app supports clinician-entered increase, decrease, or combined
+increase/hold/decrease phases. For either phase, the clinician can set a total
+dose across meals or a calendar end date. A decrease end date is a cutoff:
+the clinician also enters the amount and interval, and the calendar retains
+the last calculated dose through that date. Any combination of breakfast,
+lunch, and dinner can be selected. Starting doses are entered separately for
+each selected meal, and at least one must be greater than zero. Dose changes
+rotate through selected meals from the clinician's chosen starting meal;
+decreases skip meals already at zero. The calendar lists only meals with a
+positive dose and can be printed by itself, as a chronological list, or as the
+whole results page.
 
 ## Local development
 

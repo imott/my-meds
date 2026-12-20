@@ -6,105 +6,141 @@ import {
 import type { ScheduleSetupValues } from "../src/components/schedule/types";
 
 const commonValues: ScheduleSetupValues = {
-  plan: "increase-hold-decrease",
   startDate: "2026-03-01",
-  dosesPerDay: "3",
-  singleDailyMeal: "breakfast",
+  meals: ["breakfast", "lunch", "dinner"],
   startingDoses: {
     breakfast: "1",
     lunch: "0",
     dinner: "1",
   },
   quantityIncrement: "0.5",
+  increaseEnabled: true,
+  increaseEndpoint: "target",
   increaseEveryDays: "2",
   increaseAmount: "0.5",
   increaseTargetTotal: "3",
   increaseEndDate: "2026-03-10",
   increaseStartMeal: "dinner",
-  holdDays: "2",
+  decreaseEnabled: true,
+  decreaseEndpoint: "target",
   decreaseEveryDays: "3",
   decreaseAmount: "0.5",
   decreaseTargetTotal: "1",
+  decreaseEndDate: "2026-03-20",
   decreaseStartMeal: "breakfast",
+  holdDays: "2",
 };
 
 describe("schedule adapter", () => {
-  it("converts form strings into meal-based domain inputs", () => {
+  it("converts phase checkboxes and decimal fields into a schedule input", () => {
     expect(toScheduleInput(commonValues)).toEqual({
-      plan: "increase-hold-decrease",
       startDate: "2026-03-01",
-      dosesPerDay: 3,
-      singleDailyMeal: "breakfast",
+      meals: ["breakfast", "lunch", "dinner"],
       startingDoses: { breakfast: 1, lunch: 0, dinner: 1 },
       quantityIncrement: 0.5,
       increase: {
+        endpoint: "target",
         everyDays: 2,
         amount: 0.5,
         targetTotal: 3,
         startMeal: "dinner",
       },
-      holdDays: 2,
       decrease: {
+        endpoint: "target",
         everyDays: 3,
         amount: 0.5,
         targetTotal: 1,
         startMeal: "breakfast",
       },
+      holdDays: 2,
     });
   });
 
-  it("omits inactive meals and maps non-zero meal doses to the calendar", () => {
-    const values: ScheduleSetupValues = {
+  it("maps a date cutoff and includes only selected meal doses", () => {
+    const input = toScheduleInput({
       ...commonValues,
-      plan: "increase",
-      dosesPerDay: "2",
+      meals: ["breakfast", "dinner"],
       startingDoses: {
         breakfast: "1",
         lunch: "9",
         dinner: "1",
       },
-      increaseEveryDays: "1",
-      increaseAmount: "1",
-      increaseTargetTotal: "3",
-    };
-    const input = toScheduleInput(values);
+      increaseEnabled: false,
+      decreaseEndpoint: "date",
+    });
 
-    expect(input.startingDoses).toEqual({ breakfast: 1, lunch: 0, dinner: 1 });
-    expect(
-      toSchedulePresentation(input, {
-        startDate: "2026-03-01",
-        endDate: "2026-03-02",
-        startQuantity: 2,
-        endQuantity: 3,
-        startingDoses: { breakfast: 1, lunch: 0, dinner: 1 },
-        endingDoses: { breakfast: 1, lunch: 0, dinner: 2 },
-        peakDate: "2026-03-02",
-        peakDoses: { breakfast: 1, lunch: 0, dinner: 2 },
-        peakQuantity: 3,
-        days: [
-          {
-            date: "2026-03-01",
-            doses: { breakfast: 1, lunch: 0, dinner: 1 },
-            totalQuantity: 2,
-            phase: "start",
-            isStartDay: true,
-            isPeakDay: false,
-            isEndDay: false,
-          },
-          {
-            date: "2026-03-02",
-            doses: { breakfast: 1, lunch: 0, dinner: 2 },
-            totalQuantity: 3,
-            phase: "increase",
-            isStartDay: false,
-            isPeakDay: true,
-            isEndDay: true,
-          },
-        ],
-      }),
-    ).toMatchObject({
-      planLabel: "Increase to target",
-      dosesPerDay: 2,
+    expect(input).toMatchObject({
+      meals: ["breakfast", "dinner"],
+      startingDoses: { breakfast: 1, lunch: 0, dinner: 1 },
+      decrease: {
+        endpoint: "date",
+        everyDays: 3,
+        amount: 0.5,
+        endDate: "2026-03-20",
+      },
+    });
+    expect(input).not.toHaveProperty("increase");
+    expect(input).not.toHaveProperty("holdDays");
+  });
+
+  it("maps date-ended increases with an optional decrease phase", () => {
+    const input = toScheduleInput({
+      ...commonValues,
+      increaseEndpoint: "date",
+      decreaseEnabled: false,
+    });
+
+    expect(input).toMatchObject({
+      increase: {
+        endpoint: "date",
+        everyDays: 2,
+        amount: 0.5,
+        endDate: "2026-03-10",
+      },
+    });
+    expect(input).not.toHaveProperty("decrease");
+  });
+
+  it("presents active meals, phase endpoints, and calendar days", () => {
+    const input = toScheduleInput(commonValues);
+    const presentation = toSchedulePresentation(input, {
+      startDate: "2026-03-01",
+      endDate: "2026-03-08",
+      startQuantity: 2,
+      endQuantity: 1,
+      startingDoses: { breakfast: 1, lunch: 0, dinner: 1 },
+      endingDoses: { breakfast: 1, lunch: 0, dinner: 0 },
+      peakDate: "2026-03-05",
+      peakDoses: { breakfast: 1, lunch: 1, dinner: 1 },
+      peakQuantity: 3,
+      days: [
+        {
+          date: "2026-03-01",
+          doses: { breakfast: 1, lunch: 0, dinner: 1 },
+          totalQuantity: 2,
+          phase: "start",
+          isStartDay: true,
+          isPeakDay: false,
+          isEndDay: false,
+        },
+        {
+          date: "2026-03-08",
+          doses: { breakfast: 1, lunch: 0, dinner: 0 },
+          totalQuantity: 1,
+          phase: "decrease",
+          isStartDay: false,
+          isPeakDay: false,
+          isEndDay: true,
+        },
+      ],
+    });
+
+    expect(presentation).toMatchObject({
+      planLabel: "Increase, hold, then decrease",
+      meals: ["breakfast", "lunch", "dinner"],
+      increase: { targetTotal: "3" },
+      decrease: { targetTotal: "1" },
+      holdDays: 2,
       startingDoses: [
         { meal: "breakfast", quantity: "1" },
         { meal: "dinner", quantity: "1" },
@@ -117,52 +153,25 @@ describe("schedule adapter", () => {
           ],
         },
         {
-          doses: [
-            { meal: "breakfast", quantity: "1" },
-            { meal: "dinner", quantity: "2" },
-          ],
+          doses: [{ meal: "breakfast", quantity: "1" }],
         },
       ],
     });
   });
 
-  it("maps a date-ended increase without requiring a target total", () => {
+  it("converts a single selected meal without requiring a meal frequency", () => {
     const input = toScheduleInput({
       ...commonValues,
-      plan: "increase-until-date",
-      increaseEndDate: "2026-03-10",
-    });
-
-    expect(input).toMatchObject({
-      plan: "increase-until-date",
-      increaseEndDate: "2026-03-10",
-      increase: {
-        everyDays: 2,
-        amount: 0.5,
-        startMeal: "dinner",
-      },
-    });
-    expect(input.increase).not.toHaveProperty("targetTotal");
-  });
-
-  it("uses the clinician-selected meal for a once-daily schedule", () => {
-    const input = toScheduleInput({
-      ...commonValues,
-      plan: "increase",
-      dosesPerDay: "1",
-      singleDailyMeal: "lunch",
-      startingDoses: {
-        breakfast: "9",
-        lunch: "2",
-        dinner: "9",
-      },
-      increaseEveryDays: "1",
-      increaseAmount: "1",
-      increaseTargetTotal: "3",
+      meals: ["lunch"],
+      startingDoses: { breakfast: "9", lunch: "2", dinner: "9" },
+      increaseEnabled: true,
+      decreaseEnabled: false,
       increaseStartMeal: "lunch",
+      increaseTargetTotal: "3",
     });
 
+    expect(input.meals).toEqual(["lunch"]);
     expect(input.startingDoses).toEqual({ breakfast: 0, lunch: 2, dinner: 0 });
-    expect(input.increase.startMeal).toBe("lunch");
+    expect(input.increase?.startMeal).toBe("lunch");
   });
 });
