@@ -3,7 +3,7 @@ import {
   differenceInCalendarDays,
   isIsoCalendarDate,
 } from "../utils/dateUtils";
-import { getActiveMeals, isDoseFrequency, isMeal } from "./mealUtils";
+import { getActiveMeals, isMeal } from "./mealUtils";
 import {
   quantityFromIncrementUnits,
   toIncrementUnits,
@@ -17,11 +17,13 @@ import type {
 export const DEFAULT_MAX_SCHEDULE_DAYS = 365;
 
 type PhaseName = "increase" | "decrease";
-type PhaseDirection = "increase" | "decrease";
+type PhaseDirection = PhaseName;
 
 interface PhaseValidation {
+  amountUnits: bigint | null;
   steps: bigint | null;
-  everyDays: number | null;
+  endUnits: bigint | null;
+  endOffset: bigint | null;
   valid: boolean;
 }
 
@@ -50,57 +52,65 @@ function validatePhase(
   phaseName: PhaseName,
   direction: PhaseDirection,
   currentTotalUnits: bigint | null,
+  phaseStartOffset: bigint | null,
   increment: number | null,
   activeMeals: Meal[],
+  startDate: unknown,
   addError: (field: string, code: string, message: string) => void,
-  requiresTarget = true,
 ): PhaseValidation {
   const phase = input[phaseName];
   if (!isRecord(phase)) {
     addError(phaseName, "invalid-phase", `Enter the ${phaseName} phase parameters.`);
-    return { steps: null, everyDays: null, valid: false };
+    return {
+      amountUnits: null,
+      steps: null,
+      endUnits: null,
+      endOffset: null,
+      valid: false,
+    };
   }
 
+  const field = (name: string) =>
+    `${phaseName}${name.charAt(0).toUpperCase()}${name.slice(1)}`;
   const everyDays = phase.everyDays;
   const amount = phase.amount;
-  const targetTotal = phase.targetTotal;
   const startMeal = phase.startMeal;
-  const everyDaysValid = Number.isSafeInteger(everyDays) && (everyDays as number) > 0;
+  const endpoint = phase.endpoint;
+  const everyDaysValid =
+    Number.isSafeInteger(everyDays) && (everyDays as number) > 0;
   const amountValid = isFiniteNumber(amount) && amount > 0;
-  const targetValid =
-    !requiresTarget || (isFiniteNumber(targetTotal) && targetTotal >= 0);
   let localErrors = 0;
-  const phaseError = (field: string, code: string, message: string) => {
+  const phaseError = (errorField: string, code: string, message: string) => {
     localErrors += 1;
-    addError(field, code, message);
+    addError(errorField, code, message);
   };
 
   if (!everyDaysValid) {
     phaseError(
-      `${phaseName}EveryDays`,
+      field("everyDays"),
       "invalid-interval",
       `${phaseName === "increase" ? "Increase" : "Decrease"} interval must be a positive whole number of days.`,
     );
   }
   if (!amountValid) {
     phaseError(
-      `${phaseName}Amount`,
+      field("amount"),
       "invalid-change-amount",
       `Enter a positive ${phaseName} amount.`,
     );
   }
-  if (requiresTarget && !targetValid) {
-    phaseError(
-      `${phaseName}TargetTotal`,
-      "invalid-target-total",
-      `Enter a finite ${phaseName} target total greater than or equal to zero.`,
-    );
-  }
   if (!isMeal(startMeal) || !activeMeals.includes(startMeal)) {
     phaseError(
-      `${phaseName}StartMeal`,
+      field("startMeal"),
       "invalid-start-meal",
       `Choose an active meal to start the ${phaseName} sequence.`,
+    );
+  }
+  if (endpoint !== "target" && endpoint !== "date") {
+    phaseError(
+      field("endpoint"),
+      "invalid-endpoint",
+      `Choose a daily total or end date for the ${phaseName} phase.`,
     );
   }
 
@@ -110,68 +120,151 @@ function validatePhase(
       : null;
   if (amountValid && increment !== null && amountUnits === null) {
     phaseError(
-      `${phaseName}Amount`,
+      field("amount"),
       "quantity-not-aligned",
-      `${phaseName === "increase" ? "Increase" : "Decrease"} amount must be an exact multiple of the pill increment.`,
+      `${phaseName === "increase" ? "Increase" : "Decrease"} amount must be an exact multiple of the dose step.`,
     );
   }
 
-  const targetUnits =
-    requiresTarget && targetValid && increment !== null
-      ? alignedUnits(targetTotal, increment)
-      : null;
-  if (
-    requiresTarget &&
-    targetValid &&
-    increment !== null &&
-    targetUnits === null
-  ) {
-    phaseError(
-      `${phaseName}TargetTotal`,
-      "quantity-not-aligned",
-      `${phaseName === "increase" ? "Increase" : "Decrease"} target must be an exact multiple of the pill increment.`,
-    );
-  }
-
+  let targetUnits: bigint | null = null;
+  let endOffset: bigint | null = null;
   let steps: bigint | null = null;
-  if (
-    requiresTarget &&
-    currentTotalUnits !== null &&
-    targetUnits !== null &&
-    amountUnits !== null
-  ) {
-    const targetIsAhead =
-      direction === "increase"
-        ? targetUnits > currentTotalUnits
-        : targetUnits < currentTotalUnits;
-    if (!targetIsAhead) {
+
+  if (endpoint === "target") {
+    const targetTotal = phase.targetTotal;
+    if (!isFiniteNumber(targetTotal) || targetTotal < 0) {
       phaseError(
-        `${phaseName}TargetTotal`,
-        "target-not-in-direction",
-        direction === "increase"
-          ? "Increase target must be greater than the dose before this phase."
-          : "Decrease target must be lower than the dose before this phase.",
+        field("targetTotal"),
+        "invalid-target-total",
+        `Enter a finite ${phaseName} daily total greater than or equal to zero.`,
       );
-    } else {
-      const distance =
-        direction === "increase"
-          ? targetUnits - currentTotalUnits
-          : currentTotalUnits - targetUnits;
-      if (distance % amountUnits !== 0n) {
+    } else if (increment !== null) {
+      targetUnits = alignedUnits(targetTotal, increment);
+      if (targetUnits === null) {
         phaseError(
-          `${phaseName}TargetTotal`,
-          "unreachable-target",
-          `The ${phaseName} target cannot be reached with the entered change amount; no final adjustment is applied.`,
+          field("targetTotal"),
+          "quantity-not-aligned",
+          `${phaseName === "increase" ? "Increase" : "Decrease"} daily total must be an exact multiple of the dose step.`,
+        );
+      }
+    }
+
+    if (
+      currentTotalUnits !== null &&
+      targetUnits !== null &&
+      amountUnits !== null
+    ) {
+      const targetIsAhead =
+        direction === "increase"
+          ? targetUnits > currentTotalUnits
+          : targetUnits < currentTotalUnits;
+      if (!targetIsAhead) {
+        phaseError(
+          field("targetTotal"),
+          "target-not-in-direction",
+          direction === "increase"
+            ? "Increase daily total must be greater than the dose before this phase."
+            : "Decrease daily total must be lower than the dose before this phase.",
         );
       } else {
-        steps = distance / amountUnits;
+        const distance =
+          direction === "increase"
+            ? targetUnits - currentTotalUnits
+            : currentTotalUnits - targetUnits;
+        if (distance % amountUnits !== 0n) {
+          phaseError(
+            field("targetTotal"),
+            "unreachable-target",
+            `The ${phaseName} daily total cannot be reached with the entered change amount.`,
+          );
+        } else {
+          steps = distance / amountUnits;
+        }
+      }
+    }
+  } else if (endpoint === "date") {
+    const endDate = phase.endDate;
+    if (typeof endDate !== "string" || !isIsoCalendarDate(endDate)) {
+      phaseError(
+        field("endDate"),
+        "invalid-date",
+        `Enter a valid ${phaseName} end date in YYYY-MM-DD format.`,
+      );
+    } else if (
+      typeof startDate === "string" &&
+      isIsoCalendarDate(startDate) &&
+      phaseStartOffset !== null &&
+      everyDaysValid
+    ) {
+      const dateOffset = BigInt(
+        differenceInCalendarDays(startDate, endDate),
+      );
+      if (dateOffset <= phaseStartOffset) {
+        phaseError(
+          field("endDate"),
+          "end-date-not-after-phase",
+          `${phaseName === "increase" ? "Increase" : "Decrease"} end date must be after the phase begins.`,
+        );
+      } else {
+        const elapsed = dateOffset - phaseStartOffset;
+        const interval = BigInt(everyDays as number);
+        if (elapsed < interval) {
+          phaseError(
+            field("endDate"),
+            "date-before-first-change",
+            `${phaseName === "increase" ? "Increase" : "Decrease"} end date must allow at least one scheduled change.`,
+          );
+        } else {
+          steps = elapsed / interval;
+          endOffset = dateOffset;
+        }
       }
     }
   }
 
+  let endUnits: bigint | null = null;
+  if (currentTotalUnits !== null && amountUnits !== null && steps !== null) {
+    const change = amountUnits * steps;
+    if (direction === "increase") {
+      endUnits =
+        endpoint === "target" && targetUnits !== null
+          ? targetUnits
+          : currentTotalUnits + change;
+    } else {
+      endUnits =
+        endpoint === "target" && targetUnits !== null
+          ? targetUnits
+          : change >= currentTotalUnits
+            ? 0n
+            : currentTotalUnits - change;
+    }
+    if (
+      direction === "increase" &&
+      increment !== null &&
+      quantityFromIncrementUnits(endUnits, increment) === null
+    ) {
+      phaseError(
+        endpoint === "date" ? field("endDate") : field("targetTotal"),
+        "daily-total-not-representable",
+        "The increase would make the daily total too large to represent.",
+      );
+    }
+  }
+
+  if (
+    endpoint === "target" &&
+    steps !== null &&
+    everyDaysValid &&
+    phaseStartOffset !== null
+  ) {
+    endOffset = phaseStartOffset + steps * BigInt(everyDays as number);
+  }
+
   return {
-    steps: localErrors > 0 ? null : steps,
-    everyDays: everyDaysValid ? (everyDays as number) : null,
+    amountUnits,
+    steps: localErrors === 0 ? steps : null,
+    endUnits: localErrors === 0 ? endUnits : null,
+    endOffset: localErrors === 0 ? endOffset : null,
     valid: localErrors === 0,
   };
 }
@@ -206,14 +299,13 @@ export function validateScheduleInput(
     typeof startDate === "string" && isIsoCalendarDate(startDate);
   const increment = input.quantityIncrement;
   const incrementValid = isFiniteNumber(increment) && increment > 0;
-  const dosesPerDay = input.dosesPerDay;
-  const frequencyValid = isDoseFrequency(dosesPerDay);
-  const singleDailyMeal = input.singleDailyMeal;
-  const singleMealValid = isMeal(singleDailyMeal);
-  const activeMeals =
-    frequencyValid && singleMealValid
-      ? getActiveMeals(dosesPerDay, singleDailyMeal)
-      : [];
+  const rawMeals = input.meals;
+  const mealsValid =
+    Array.isArray(rawMeals) &&
+    rawMeals.length > 0 &&
+    rawMeals.every(isMeal) &&
+    new Set(rawMeals).size === rawMeals.length;
+  const activeMeals = mealsValid ? getActiveMeals(rawMeals) : [];
 
   if (!startDateValid) {
     addError("startDate", "invalid-date", "Enter a valid start date in YYYY-MM-DD format.");
@@ -222,20 +314,17 @@ export function validateScheduleInput(
     addError(
       "quantityIncrement",
       "invalid-increment",
-      "Pill increment must be a finite number greater than zero.",
+      "Dose step must be a finite number greater than zero.",
     );
   }
-  if (!frequencyValid) {
-    addError("dosesPerDay", "invalid-frequency", "Choose one, two, or three dose times per day.");
-  }
-  if (!singleMealValid) {
-    addError("singleDailyMeal", "invalid-meal", "Choose a valid meal time.");
+  if (!mealsValid) {
+    addError("meals", "invalid-meals", "Select at least one valid meal time.");
   }
 
   const startingDoses = input.startingDoses;
   let startTotalUnits: bigint | null = 0n;
   if (!isRecord(startingDoses)) {
-    addError("startingDoses", "invalid-starting-doses", "Enter starting doses for the selected meal times.");
+    addError("startingDoses", "invalid-starting-doses", "Enter starting doses for selected meal times.");
     startTotalUnits = null;
   } else {
     for (const meal of ["breakfast", "lunch", "dinner"] as const) {
@@ -256,7 +345,7 @@ export function validateScheduleInput(
           addError(
             `startingDose${capitalize(meal)}`,
             "quantity-not-aligned",
-            `${capitalize(meal)} starting dose must be an exact multiple of the pill increment.`,
+            `${capitalize(meal)} starting dose must be an exact multiple of the dose step.`,
           );
           startTotalUnits = null;
           continue;
@@ -270,11 +359,19 @@ export function validateScheduleInput(
         addError(
           `startingDose${capitalize(meal)}`,
           "inactive-meal-dose",
-          `${capitalize(meal)} dose is not used with the selected number of dose times.`,
+          `${capitalize(meal)} is not selected as a dose time.`,
         );
       }
     }
     if (!incrementValid) startTotalUnits = null;
+  }
+
+  if (startTotalUnits === 0n) {
+    addError(
+      "startingDoses",
+      "starting-dose-required",
+      "Enter a starting dose greater than zero for at least one selected meal.",
+    );
   }
   if (
     startTotalUnits !== null &&
@@ -289,187 +386,80 @@ export function validateScheduleInput(
     startTotalUnits = null;
   }
 
-  const plan = input.plan;
-  if (
-    plan !== "increase" &&
-    plan !== "increase-until-date" &&
-    plan !== "decrease" &&
-    plan !== "increase-hold-decrease"
-  ) {
-    addError("plan", "invalid-plan", "Choose a supported schedule plan.");
+  const increaseEnabled = input.increase !== undefined;
+  const decreaseEnabled = input.decrease !== undefined;
+  if (!increaseEnabled && !decreaseEnabled) {
+    addError("phases", "phase-required", "Select Increase, Decrease, or both.");
   }
 
-  let increase: PhaseValidation | undefined;
-  let decrease: PhaseValidation | undefined;
-  let increaseTargetUnits: bigint | null = null;
-  let dateIncreaseOffset: bigint | null = null;
-  if (
-    plan === "increase" ||
-    plan === "increase-until-date" ||
-    plan === "increase-hold-decrease"
-  ) {
-    increase = validatePhase(
-      input,
-      "increase",
-      "increase",
-      plan === "increase-until-date" ? null : startTotalUnits,
-      incrementValid ? increment : null,
-      activeMeals,
-      addError,
-      plan !== "increase-until-date",
-    );
-    if (plan !== "increase-until-date") {
-      const phase = input.increase;
-      if (isRecord(phase) && incrementValid && isFiniteNumber(phase.targetTotal)) {
-        increaseTargetUnits = alignedUnits(phase.targetTotal, increment);
-      }
-    } else {
-      const increaseEndDate = input.increaseEndDate;
-      const increaseEndDateValid =
-        typeof increaseEndDate === "string" &&
-        isIsoCalendarDate(increaseEndDate);
-      if (!increaseEndDateValid) {
-        addError(
-          "increaseEndDate",
-          "invalid-date",
-          "Enter a valid increase end date in YYYY-MM-DD format.",
-        );
-      } else if (startDateValid) {
-        const offset = differenceInCalendarDays(startDate, increaseEndDate);
-        if (offset <= 0) {
-          addError(
-            "increaseEndDate",
-            "target-date-not-after-start",
-            "Increase end date must be after the schedule start date.",
-          );
-        } else if (
-          increase.everyDays !== null &&
-          offset < increase.everyDays
-        ) {
-          addError(
-            "increaseEndDate",
-            "date-before-first-increase",
-            "Increase end date must allow at least one scheduled increase.",
-          );
-        } else if (increase.valid && increase.everyDays !== null) {
-          const phase = input.increase;
-          const amountUnits =
-            isRecord(phase) && incrementValid
-              ? alignedUnits(phase.amount, increment)
-              : null;
-          if (startTotalUnits !== null && amountUnits !== null) {
-            const changeCount = BigInt(
-              Math.floor(offset / increase.everyDays),
-            );
-            const endUnits = startTotalUnits + amountUnits * changeCount;
-            if (
-              !isFiniteNumber(increment) ||
-              increment <= 0 ||
-              quantityFromIncrementUnits(endUnits, increment) === null
-            ) {
-              addError(
-                "increaseEndDate",
-                "daily-total-not-representable",
-                "The increase through this date would make the daily total too large to represent.",
-              );
-            } else {
-              dateIncreaseOffset = BigInt(offset);
-            }
-          }
-        }
-      }
-    }
-  }
-
-  if (plan === "decrease") {
-    decrease = validatePhase(
-      input,
-      "decrease",
-      "decrease",
-      startTotalUnits,
-      incrementValid ? increment : null,
-      activeMeals,
-      addError,
-    );
-  }
-
-  let holdDays: number | null = null;
-  if (plan === "increase-hold-decrease") {
-    const value = input.holdDays;
-    if (!Number.isSafeInteger(value) || (value as number) < 1) {
+  let holdDays: number | null = 0;
+  if (increaseEnabled && decreaseEnabled) {
+    const value = input.holdDays ?? 0;
+    if (!Number.isSafeInteger(value) || (value as number) < 0) {
       addError(
         "holdDays",
         "invalid-hold-days",
-        "Days at the increase target must be a positive whole number and include the day the target is reached.",
+        "Additional days at the increase target must be a whole number greater than or equal to zero.",
       );
+      holdDays = null;
     } else {
       holdDays = value as number;
     }
-    if (increaseTargetUnits !== null) {
-      decrease = validatePhase(
+  }
+
+  const increase = increaseEnabled
+    ? validatePhase(
+        input,
+        "increase",
+        "increase",
+        startTotalUnits,
+        0n,
+        incrementValid ? increment : null,
+        activeMeals,
+        startDate,
+        addError,
+      )
+    : undefined;
+
+  const increaseEndOffset = increase?.endOffset ?? (increaseEnabled ? null : 0n);
+  const decreaseStartOffset =
+    increaseEnabled && increaseEndOffset !== null && holdDays !== null
+      ? increaseEndOffset + BigInt(holdDays)
+      : increaseEnabled
+        ? null
+        : 0n;
+  const decreaseStartUnits = increaseEnabled
+    ? (increase?.endUnits ?? null)
+    : startTotalUnits;
+
+  const decrease = decreaseEnabled
+    ? validatePhase(
         input,
         "decrease",
         "decrease",
-        increaseTargetUnits,
+        decreaseStartUnits,
+        decreaseStartOffset,
         incrementValid ? increment : null,
         activeMeals,
+        startDate,
         addError,
-      );
-    } else {
-      decrease = validatePhase(
-        input,
-        "decrease",
-        "decrease",
-        null,
-        incrementValid ? increment : null,
-        activeMeals,
-        addError,
-      );
-    }
-  }
+      )
+    : undefined;
 
-  let endOffset: bigint | null = null;
-  if (plan === "increase-until-date" && dateIncreaseOffset !== null) {
-    endOffset = dateIncreaseOffset;
-  } else if (
-    plan === "increase" &&
-    increase?.steps !== null &&
-    increase?.steps !== undefined &&
-    increase.everyDays !== null
-  ) {
-    endOffset = increase.steps * BigInt(increase.everyDays);
-  } else if (
-    plan === "decrease" &&
-    decrease?.steps !== null &&
-    decrease?.steps !== undefined &&
-    decrease.everyDays !== null
-  ) {
-    endOffset = decrease.steps * BigInt(decrease.everyDays);
-  } else if (
-    plan === "increase-hold-decrease" &&
-    increase?.steps !== null &&
-    increase?.steps !== undefined &&
-    increase.everyDays !== null &&
-    decrease?.steps !== null &&
-    decrease?.steps !== undefined &&
-    decrease.everyDays !== null &&
-    holdDays !== null
-  ) {
-    endOffset =
-      increase.steps * BigInt(increase.everyDays) +
-      BigInt(holdDays) +
-      (decrease.steps - 1n) * BigInt(decrease.everyDays);
-  }
-
-  if (endOffset !== null) {
+  const endOffset = decrease
+    ? decrease.endOffset
+    : increase?.endOffset;
+  if (endOffset !== null && endOffset !== undefined) {
     const scheduleDays = endOffset + 1n;
     if (scheduleDays > BigInt(maxDays)) {
       addError(
-        plan === "increase"
-          ? "increaseTargetTotal"
-          : plan === "increase-until-date"
+        decrease
+          ? isRecord(input.decrease) && input.decrease.endpoint === "date"
+            ? "decreaseEndDate"
+            : "decreaseTargetTotal"
+          : isRecord(input.increase) && input.increase.endpoint === "date"
             ? "increaseEndDate"
-            : "decreaseTargetTotal",
+            : "increaseTargetTotal",
         "schedule-too-long",
         `Schedule exceeds the maximum length of ${maxDays} days.`,
       );

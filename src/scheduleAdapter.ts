@@ -1,9 +1,7 @@
 import { getActiveMeals } from "./domain/mealUtils";
 import type {
-  DoseFrequency,
   Meal,
   MealDoses,
-  ScheduleChangeInput,
   ScheduleInput,
   SchedulePhaseInput,
   ScheduleResult,
@@ -24,12 +22,6 @@ function formatQuantity(value: number): string {
   return String(value);
 }
 
-function toDoseFrequency(value: ScheduleSetupValues["dosesPerDay"]): DoseFrequency {
-  if (value === "1") return 1;
-  if (value === "2") return 2;
-  return 3;
-}
-
 function toStartingDoses(
   values: ScheduleSetupValues,
   activeMeals: Meal[],
@@ -42,97 +34,47 @@ function toStartingDoses(
 }
 
 function toPhaseInput(
-  everyDays: string,
-  amount: string,
-  targetTotal: string,
-  startMeal: Meal,
+  values: ScheduleSetupValues,
+  phase: "increase" | "decrease",
 ): SchedulePhaseInput {
-  return {
-    everyDays: parseQuantity(everyDays),
-    amount: parseQuantity(amount),
-    targetTotal: parseQuantity(targetTotal),
-    startMeal,
+  const endpoint = values[`${phase}Endpoint`];
+  const common = {
+    everyDays: parseQuantity(values[`${phase}EveryDays`]),
+    amount: parseQuantity(values[`${phase}Amount`]),
+    startMeal: values[`${phase}StartMeal`],
   };
-}
-
-function toChangeInput(
-  everyDays: string,
-  amount: string,
-  startMeal: Meal,
-): ScheduleChangeInput {
-  return {
-    everyDays: parseQuantity(everyDays),
-    amount: parseQuantity(amount),
-    startMeal,
-  };
+  return endpoint === "target"
+    ? {
+        ...common,
+        endpoint,
+        targetTotal: parseQuantity(values[`${phase}TargetTotal`]),
+      }
+    : {
+        ...common,
+        endpoint,
+        endDate: values[`${phase}EndDate`],
+      };
 }
 
 export function toScheduleInput(values: ScheduleSetupValues): ScheduleInput {
-  const dosesPerDay = toDoseFrequency(values.dosesPerDay);
-  const activeMeals = getActiveMeals(dosesPerDay, values.singleDailyMeal);
-  const common = {
-    startDate: values.startDate,
-    dosesPerDay,
-    singleDailyMeal: values.singleDailyMeal,
-    startingDoses: toStartingDoses(values, activeMeals),
-    quantityIncrement: parseQuantity(values.quantityIncrement),
-  };
-
-  if (values.plan === "increase-until-date") {
-    return {
-      ...common,
-      plan: values.plan,
-      increase: toChangeInput(
-        values.increaseEveryDays,
-        values.increaseAmount,
-        values.increaseStartMeal,
-      ),
-      increaseEndDate: values.increaseEndDate,
-    };
-  }
-
-  if (values.plan === "increase") {
-    return {
-      ...common,
-      plan: values.plan,
-      increase: toPhaseInput(
-        values.increaseEveryDays,
-        values.increaseAmount,
-        values.increaseTargetTotal,
-        values.increaseStartMeal,
-      ),
-    };
-  }
-
-  if (values.plan === "decrease") {
-    return {
-      ...common,
-      plan: values.plan,
-      decrease: toPhaseInput(
-        values.decreaseEveryDays,
-        values.decreaseAmount,
-        values.decreaseTargetTotal,
-        values.decreaseStartMeal,
-      ),
-    };
-  }
+  const meals = getActiveMeals(values.meals);
+  const increase = values.increaseEnabled
+    ? toPhaseInput(values, "increase")
+    : undefined;
+  const decrease = values.decreaseEnabled
+    ? toPhaseInput(values, "decrease")
+    : undefined;
 
   return {
-    ...common,
-    plan: values.plan,
-    increase: toPhaseInput(
-      values.increaseEveryDays,
-      values.increaseAmount,
-      values.increaseTargetTotal,
-      values.increaseStartMeal,
-    ),
-    holdDays: parseQuantity(values.holdDays),
-    decrease: toPhaseInput(
-      values.decreaseEveryDays,
-      values.decreaseAmount,
-      values.decreaseTargetTotal,
-      values.decreaseStartMeal,
-    ),
+    startDate: values.startDate,
+    meals,
+    startingDoses: toStartingDoses(values, meals),
+    quantityIncrement: parseQuantity(values.quantityIncrement),
+    ...(increase ? { increase } : {}),
+    ...(decrease ? { decrease } : {}),
+    ...(increase && decrease
+      ? { holdDays: parseQuantity(values.holdDays) }
+      : {}),
   };
 }
 
@@ -154,38 +96,41 @@ function toPhasePresentation(
   return {
     everyDays: String(phase.everyDays),
     amount: formatQuantity(phase.amount),
-    targetTotal: formatQuantity(phase.targetTotal),
     startMeal: phase.startMeal,
+    ...(phase.endpoint === "target"
+      ? { targetTotal: formatQuantity(phase.targetTotal) }
+      : { endDate: phase.endDate }),
   };
 }
 
-function toChangePresentation(
-  phase: ScheduleChangeInput,
-  endDate: string,
-): SchedulePhasePresentation {
-  return {
-    everyDays: String(phase.everyDays),
-    amount: formatQuantity(phase.amount),
-    endDate,
-    startMeal: phase.startMeal,
-  };
-}
-
-function getPlanLabel(input: ScheduleInput): string {
-  if (input.plan === "increase") return "Increase to target";
-  if (input.plan === "increase-until-date") return "Increase through a date";
-  if (input.plan === "decrease") return "Decrease to target";
-  return "Increase, hold, then decrease";
+function getPlanLabel(
+  increase?: SchedulePhaseInput,
+  decrease?: SchedulePhaseInput,
+  holdDays?: number,
+): string {
+  if (increase && decrease) {
+    return holdDays && holdDays > 0
+      ? "Increase, hold, then decrease"
+      : "Increase, then decrease";
+  }
+  if (increase) {
+    return increase.endpoint === "target"
+      ? "Increase to daily total"
+      : "Increase through a date";
+  }
+  if (decrease) {
+    return decrease.endpoint === "target"
+      ? "Decrease to daily total"
+      : "Decrease through a date";
+  }
+  return "No dose changes selected";
 }
 
 export function toSchedulePresentation(
   input: ScheduleInput,
   result: ScheduleResult,
 ): SchedulePresentation {
-  const activeMeals = getActiveMeals(
-    input.dosesPerDay,
-    input.singleDailyMeal,
-  );
+  const activeMeals = getActiveMeals(input.meals);
   const days: ScheduleDayPresentation[] = result.days.map((day) => ({
     date: day.date,
     doses: toMealList(day.doses, activeMeals),
@@ -195,23 +140,13 @@ export function toSchedulePresentation(
     isPeakDay: day.isPeakDay,
     isEndDay: day.isEndDay,
   }));
-  const increase =
-    input.plan === "increase-until-date"
-      ? toChangePresentation(input.increase, input.increaseEndDate)
-      : input.plan === "increase" || input.plan === "increase-hold-decrease"
-        ? toPhasePresentation(input.increase)
-        : undefined;
-  const decrease =
-    input.plan === "decrease" || input.plan === "increase-hold-decrease"
-      ? toPhasePresentation(input.decrease)
-      : undefined;
+  const planLabel = getPlanLabel(input.increase, input.decrease, input.holdDays);
 
   return {
-    plan: input.plan,
-    planLabel: getPlanLabel(input),
+    planLabel,
     startDate: result.startDate,
     endDate: result.endDate,
-    dosesPerDay: input.dosesPerDay,
+    meals: activeMeals,
     quantityIncrement: formatQuantity(input.quantityIncrement),
     startQuantity: formatQuantity(result.startQuantity),
     endQuantity: formatQuantity(result.endQuantity),
@@ -224,11 +159,15 @@ export function toSchedulePresentation(
     ...(result.peakDoses
       ? { peakDoses: toMealList(result.peakDoses, activeMeals) }
       : {}),
-    ...(increase ? { increase } : {}),
-    ...(input.plan === "increase-hold-decrease"
-      ? { holdDays: input.holdDays }
+    ...(input.increase
+      ? { increase: toPhasePresentation(input.increase) }
       : {}),
-    ...(decrease ? { decrease } : {}),
+    ...(input.increase && input.decrease
+      ? { holdDays: input.holdDays ?? 0 }
+      : {}),
+    ...(input.decrease
+      ? { decrease: toPhasePresentation(input.decrease) }
+      : {}),
     days,
   };
 }

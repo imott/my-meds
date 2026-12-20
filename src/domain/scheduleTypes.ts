@@ -1,10 +1,4 @@
 export type Meal = "breakfast" | "lunch" | "dinner";
-export type DoseFrequency = 1 | 2 | 3;
-export type SchedulePlan =
-  | "increase"
-  | "increase-until-date"
-  | "decrease"
-  | "increase-hold-decrease";
 export type SchedulePhase = "start" | "increase" | "hold" | "decrease";
 
 export type MealDoses = Record<Meal, number>;
@@ -15,40 +9,21 @@ export interface ScheduleChangeInput {
   startMeal: Meal;
 }
 
-export interface SchedulePhaseInput extends ScheduleChangeInput {
-  targetTotal: number;
-}
+export type SchedulePhaseInput = ScheduleChangeInput &
+  (
+    | { endpoint: "target"; targetTotal: number }
+    | { endpoint: "date"; endDate: string }
+  );
 
-interface CommonScheduleInput {
+export interface ScheduleInput {
   startDate: string;
-  dosesPerDay: DoseFrequency;
-  singleDailyMeal: Meal;
+  meals: Meal[];
   startingDoses: MealDoses;
   quantityIncrement: number;
+  increase?: SchedulePhaseInput;
+  decrease?: SchedulePhaseInput;
+  holdDays?: number;
 }
-
-export type ScheduleInput = CommonScheduleInput &
-  (
-    | {
-        plan: "increase";
-        increase: SchedulePhaseInput;
-      }
-    | {
-        plan: "increase-until-date";
-        increase: ScheduleChangeInput;
-        increaseEndDate: string;
-      }
-    | {
-        plan: "decrease";
-        decrease: SchedulePhaseInput;
-      }
-    | {
-        plan: "increase-hold-decrease";
-        increase: SchedulePhaseInput;
-        holdDays: number;
-        decrease: SchedulePhaseInput;
-      }
-  );
 
 export interface ScheduleDay {
   date: string;

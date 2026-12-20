@@ -14,21 +14,19 @@ function formatPhase(
   phase: SchedulePhasePresentation,
   direction: "increase" | "decrease",
 ): string {
-  const endpoint = phase.targetTotal
-    ? `to ${formatPillCount(phase.targetTotal)} per day`
+  const endpoint =
+    phase.targetTotal !== undefined
+    ? `to a total of ${formatPillCount(phase.targetTotal)} per day`
     : phase.endDate
-      ? `through ${format(parseISO(phase.endDate), "PPP")}`
+      ? `through ${format(parseISO(phase.endDate), "PPP")} (calendar cutoff)`
       : "";
   return `${direction === "increase" ? "Increase" : "Decrease"} by ${formatPillCount(phase.amount)} every ${phase.everyDays} ${phase.everyDays === "1" ? "day" : "days"} ${endpoint}, starting at ${mealLabels[phase.startMeal]}.`;
 }
 
 export function ScheduleSummary({ schedule }: ScheduleSummaryProps) {
-  const frequencyLabel =
-    schedule.dosesPerDay === 1
-      ? "Once daily"
-      : schedule.dosesPerDay === 2
-        ? "Twice daily"
-        : "Three times daily";
+  const mealTimesLabel = schedule.meals
+    .map((meal) => mealLabels[meal])
+    .join(", ");
 
   return (
     <section
@@ -42,8 +40,8 @@ export function ScheduleSummary({ schedule }: ScheduleSummaryProps) {
           <dd>{schedule.planLabel}</dd>
         </div>
         <div>
-          <dt>Dose times per day</dt>
-          <dd>{frequencyLabel}</dd>
+          <dt>Dose times</dt>
+          <dd>{mealTimesLabel}</dd>
         </div>
         <div>
           <dt>Starting doses</dt>
@@ -84,7 +82,7 @@ export function ScheduleSummary({ schedule }: ScheduleSummaryProps) {
         )}
         {schedule.holdDays !== undefined && (
           <div>
-            <dt>Days at increase target</dt>
+            <dt>Additional days held at increase level</dt>
             <dd>{schedule.holdDays}</dd>
           </div>
         )}
@@ -111,13 +109,13 @@ export function ScheduleSummary({ schedule }: ScheduleSummaryProps) {
           </dd>
         </div>
         <div>
-          <dt>Smallest pill increment</dt>
+          <dt>Dose step size</dt>
           <dd>{formatPillCount(schedule.quantityIncrement)}</dd>
         </div>
       </dl>
       <p className="schedule-help-text">
-        Changes rotate one pill increment at a time through the active meals,
-        starting at the selected meal. Meals with zero doses are omitted.
+        Changes rotate through the selected meals from the selected starting
+        meal. Meals with zero doses are omitted.
       </p>
     </section>
   );

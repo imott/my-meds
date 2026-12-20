@@ -10,12 +10,11 @@ import { ScheduleSetupForm } from "../src/components/schedule/ScheduleSetupForm"
 import type { SchedulePresentation } from "../src/components/schedule/types";
 
 const schedule: SchedulePresentation = {
-  plan: "increase-hold-decrease",
   planLabel: "Increase, hold, then decrease",
   startDate: "2026-03-31",
   endDate: "2026-04-04",
-  dosesPerDay: 3,
-  quantityIncrement: "1",
+  meals: ["breakfast", "lunch", "dinner"],
+  quantityIncrement: "0.5",
   startQuantity: "2",
   endQuantity: "1",
   startingDoses: [
@@ -118,47 +117,62 @@ describe("medication schedule presentation", () => {
     expect(markup).toContain("before sharing the calendar with a patient");
   });
 
-  it("shows clinician-defined plan fields and only the active meal inputs", () => {
+  it("offers phase checkboxes and only shows starting doses for selected meals", () => {
     const markup = renderToStaticMarkup(
       <ScheduleSetupForm
-        initialValues={{ dosesPerDay: "2", plan: "decrease" }}
+        initialValues={{ meals: ["breakfast", "dinner"] }}
         onSubmit={vi.fn()}
       />,
     );
 
-    expect(markup).toContain("For prescribing clinicians");
-    expect(markup).toContain("schedule-decreaseStartMeal");
+    expect(markup).toContain('name="increaseEnabled"');
+    expect(markup).toContain('name="decreaseEnabled"');
+    expect(markup).toContain('name="meals"');
     expect(markup).toContain("schedule-startingDoseBreakfast");
     expect(markup).toContain("schedule-startingDoseDinner");
     expect(markup).not.toContain("schedule-startingDoseLunch");
+    expect(markup).toContain('value="0"');
+    expect(markup).toMatch(/name="startingDoseBreakfast"[^>]*value="0"/);
+    expect(markup).toMatch(/name="increaseEveryDays"[^>]*value="0"/);
+    expect(markup).toMatch(/name="increaseAmount"[^>]*value="1"/);
     expect(markup).toContain("Generate calendar");
-    expect(markup).not.toContain("schedule-approved");
   });
 
-  it("lets a once-daily plan choose a time of day", () => {
+  it("lets the clinician select any combination of meal times", () => {
     const markup = renderToStaticMarkup(
-      <ScheduleSetupForm initialValues={{ dosesPerDay: "1" }} onSubmit={vi.fn()} />,
+      <ScheduleSetupForm
+        initialValues={{ meals: ["breakfast", "lunch"] }}
+        onSubmit={vi.fn()}
+      />,
     );
 
-    expect(markup).toContain("Time of day");
+    expect(markup).toContain("You can choose one, two, or all three.");
     expect(markup).toContain("Breakfast");
     expect(markup).toContain("Lunch");
     expect(markup).toContain("Dinner");
+    expect(markup).not.toContain("Twice daily (breakfast and dinner)");
   });
 
-  it("uses a calendar end date instead of a target dose for date-ended increases", () => {
+  it("offers daily-total and date endpoints for increase and decrease", () => {
     const markup = renderToStaticMarkup(
       <ScheduleSetupForm
-        initialValues={{ plan: "increase-until-date" }}
+        initialValues={{
+          increaseEndpoint: "date",
+          decreaseEnabled: true,
+          decreaseEndpoint: "date",
+        }}
         onSubmit={vi.fn()}
       />,
     );
 
     expect(markup).toContain('id="schedule-increaseEndDate"');
-    expect(markup).not.toContain('id="schedule-increaseTargetTotal"');
+    expect(markup).toContain('id="schedule-decreaseEndDate"');
+    expect(markup).toContain("This is a cutoff");
+    expect(markup).toContain("schedule-hold-days");
+    expect(markup).toContain("Dose step size (pills)");
   });
 
-  it("renders per-meal amounts and omits zero-dose meals from the calendar", () => {
+  it("renders per-meal amounts and offers whole-page, calendar, and list printing", () => {
     const markup = renderToStaticMarkup(
       <ScheduleResults
         schedule={schedule}
@@ -173,7 +187,9 @@ describe("medication schedule presentation", () => {
     expect(markup).not.toContain("Lunch: 0 pills");
     expect(markup).toContain("Increase target");
     expect(markup).toContain("Chronological list");
-    expect(markup).toContain("Print / Save as PDF");
+    expect(markup).toContain("Print / Save whole page");
+    expect(markup).toContain("Print calendar");
+    expect(markup).toContain("Print list");
   });
 
   it("supports an accessible empty calendar state", () => {
@@ -182,12 +198,12 @@ describe("medication schedule presentation", () => {
     expect(markup).toContain("No schedule data to display.");
   });
 
-  it("calls the supplied print action", () => {
+  it("routes an individual print action to the requested view", () => {
     const onPrint = vi.fn();
-    const button = PrintScheduleButton({ onPrint });
+    const button = PrintScheduleButton({ onPrint, target: "calendar" });
 
     button.props.onClick();
 
-    expect(onPrint).toHaveBeenCalledOnce();
+    expect(onPrint).toHaveBeenCalledWith("calendar");
   });
 });

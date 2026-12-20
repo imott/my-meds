@@ -55,16 +55,16 @@ function toDoseAmounts(doses: MealDoseUnits, increment: number): MealDoses {
   };
 }
 
-function getPhaseSteps(
+function getTargetSteps(
   currentTotalUnits: bigint,
-  phase: SchedulePhaseInput,
+  phase: SchedulePhaseInput & { endpoint: "target" },
   increment: number,
   direction: "increase" | "decrease",
 ): PhaseSteps {
   const amountUnits = toIncrementUnits(phase.amount, increment);
   const targetUnits = toIncrementUnits(phase.targetTotal, increment);
   if (amountUnits === null || targetUnits === null) {
-    throw new Error("Validated phase values could not be converted to increment units.");
+    throw new Error("Validated phase values could not be converted to dose units.");
   }
   const distance =
     direction === "increase"
@@ -73,10 +73,7 @@ function getPhaseSteps(
   if (distance <= 0n || distance % amountUnits !== 0n) {
     throw new Error("Validated phase target is not exactly reachable.");
   }
-  return {
-    amountUnits,
-    steps: distance / amountUnits,
-  };
+  return { amountUnits, steps: distance / amountUnits };
 }
 
 function applyChangeUnits(
@@ -105,9 +102,7 @@ function applyChangeUnits(
       .map((_, offset) => (cursor + offset) % activeMeals.length)
       .map((index) => ({ index, meal: activeMeals[index] }))
       .filter(({ meal }) => doses[meal] > 0n);
-    if (orderedMeals.length === 0) {
-      throw new Error("Validated decrease would remove more pills than the active meals contain.");
-    }
+    if (orderedMeals.length === 0) return cursor;
 
     const mealCount = BigInt(orderedMeals.length);
     const fullRounds = remaining / mealCount;
@@ -153,18 +148,19 @@ function getInitialDoseUnits(
       input.quantityIncrement,
     );
     if (mealUnits === null) {
-      throw new Error("Validated starting dose could not be converted to increment units.");
+      throw new Error("Validated starting dose could not be converted to dose units.");
     }
     units[meal] = mealUnits;
   }
   return units;
 }
 
+function getDateOffset(startDate: string, endDate: string): number {
+  return differenceInCalendarDays(startDate, endDate);
+}
+
 function buildSchedule(input: ScheduleInput): ScheduleResult {
-  const activeMeals = getActiveMeals(
-    input.dosesPerDay,
-    input.singleDailyMeal,
-  );
+  const activeMeals = getActiveMeals(input.meals);
   const startUnits = getInitialDoseUnits(input, activeMeals);
   const startTotalUnits = getTotalUnits(startUnits);
   const startQuantity = quantityFromIncrementUnits(
@@ -216,135 +212,142 @@ function buildSchedule(input: ScheduleInput): ScheduleResult {
     pushDay(offset, phase, flags);
   }
 
+  function runPhase(
+    phase: SchedulePhaseInput,
+    direction: "increase" | "decrease",
+    phaseStartOffset: number,
+    isPeakPhase: boolean,
+    isFinalPhase: boolean,
+  ): number {
+    const cursorStart = activeMeals.indexOf(phase.startMeal);
+    if (cursorStart < 0) {
+      throw new Error("Validated phase meal is not active.");
+    }
+    const currentTotalUnits = getTotalUnits(currentUnits);
+    const targetSteps =
+      phase.endpoint === "target"
+        ? getTargetSteps(currentTotalUnits, phase, input.quantityIncrement, direction)
+        : null;
+    const amountUnits =
+      targetSteps?.amountUnits ??
+      toIncrementUnits(phase.amount, input.quantityIncrement);
+    if (amountUnits === null) {
+      throw new Error("Validated phase amount could not be converted to dose units.");
+    }
+    const endOffset =
+      phase.endpoint === "target"
+        ? phaseStartOffset + Number(targetSteps!.steps) * phase.everyDays
+        : getDateOffset(input.startDate, phase.endDate);
+    const changeCount =
+      phase.endpoint === "target"
+        ? targetSteps!.steps
+        : BigInt(Math.floor((endOffset - phaseStartOffset) / phase.everyDays));
+    let cursor = cursorStart;
+
+    for (let step = 1n; step <= changeCount; step += 1n) {
+      const nextUnits = cloneUnits(currentUnits);
+      let stepAmount = amountUnits;
+      if (direction === "decrease" && phase.endpoint === "date") {
+        const remainingUnits = getTotalUnits(nextUnits);
+        stepAmount = amountUnits < remainingUnits ? amountUnits : remainingUnits;
+      }
+      cursor = applyChangeUnits(
+        nextUnits,
+        stepAmount,
+        activeMeals,
+        cursor,
+        direction,
+      );
+      const offset = phaseStartOffset + Number(step) * phase.everyDays;
+      const isLastChange = step === changeCount;
+      appendChange(
+        offset,
+        nextUnits,
+        direction,
+        {
+          ...(isPeakPhase && isLastChange ? { isPeakDay: true } : {}),
+          ...(isFinalPhase && phase.endpoint === "target" && isLastChange
+            ? { isEndDay: true }
+            : {}),
+        },
+      );
+    }
+
+    if (phase.endpoint === "date") {
+      for (
+        let holdOffset = currentOffset + 1;
+        holdOffset < endOffset;
+        holdOffset += 1
+      ) {
+        pushDay(holdOffset, "hold");
+      }
+      if (currentOffset < endOffset) {
+        currentOffset = endOffset;
+        pushDay(endOffset, "hold", {
+          ...(isPeakPhase ? { isPeakDay: true } : {}),
+          ...(isFinalPhase ? { isEndDay: true } : {}),
+        });
+      } else {
+        const lastDay = days.at(-1);
+        if (lastDay && isPeakPhase) lastDay.isPeakDay = true;
+        if (lastDay && isFinalPhase) lastDay.isEndDay = true;
+      }
+      return endOffset;
+    }
+
+    return endOffset;
+  }
+
   pushDay(0, "start", { isStartDay: true });
 
   let peakDate: string | undefined;
   let peakDoses: MealDoses | undefined;
   let peakQuantity: number | undefined;
 
-  if (input.plan === "increase-until-date") {
-    const amountUnits = toIncrementUnits(
-      input.increase.amount,
-      input.quantityIncrement,
-    );
-    if (amountUnits === null) {
-      throw new Error("Validated increase amount could not be converted to increment units.");
-    }
-    let cursor = activeMeals.indexOf(input.increase.startMeal);
-    if (cursor < 0) {
-      throw new Error("Validated increase meal is not active.");
-    }
-    const endOffset = differenceInCalendarDays(
-      input.startDate,
-      input.increaseEndDate,
-    );
-    const steps = BigInt(
-      Math.floor(endOffset / input.increase.everyDays),
-    );
-    for (let step = 1n; step <= steps; step += 1n) {
-      const nextUnits = cloneUnits(currentUnits);
-      cursor = applyChangeUnits(
-        nextUnits,
-        amountUnits,
-        activeMeals,
-        cursor,
-        "increase",
-      );
-      const offset = Number(step) * input.increase.everyDays;
-      appendChange(offset, nextUnits, "increase");
-    }
-
-    for (let holdOffset = currentOffset + 1; holdOffset < endOffset; holdOffset += 1) {
-      pushDay(holdOffset, "hold");
-    }
-    if (currentOffset < endOffset) {
-      currentOffset = endOffset;
-      pushDay(endOffset, "hold", { isEndDay: true });
-    } else {
-      days[days.length - 1].isEndDay = true;
-    }
-  } else if (
-    input.plan === "increase" ||
-    input.plan === "increase-hold-decrease"
-  ) {
-    const increase = getPhaseSteps(
-      startTotalUnits,
+  if (input.increase) {
+    const increaseEndOffset = runPhase(
       input.increase,
-      input.quantityIncrement,
       "increase",
+      0,
+      input.increase.endpoint === "target" || Boolean(input.decrease),
+      !input.decrease,
     );
-    let cursor = activeMeals.indexOf(input.increase.startMeal);
-    if (cursor < 0) {
-      throw new Error("Validated increase meal is not active.");
-    }
-    for (let step = 1n; step <= increase.steps; step += 1n) {
-      const nextUnits = cloneUnits(currentUnits);
-      cursor = applyChangeUnits(
-        nextUnits,
-        increase.amountUnits,
-        activeMeals,
-        cursor,
-        "increase",
-      );
-      const isPeak = step === increase.steps;
-      const offset = Number(step) * input.increase.everyDays;
-      appendChange(
-        offset,
-        nextUnits,
-        "increase",
-        isPeak ? { isPeakDay: true } : {},
-      );
-      if (isPeak) {
-        peakDate = days.at(-1)!.date;
-        peakDoses = toDoseAmounts(currentUnits, input.quantityIncrement);
-        peakQuantity = quantityFromIncrementUnits(
-          getTotalUnits(currentUnits),
-          input.quantityIncrement,
-        )!;
+    if (input.increase.endpoint === "target" || input.decrease) {
+      const peakDay = days.at(-1);
+      if (peakDay) {
+        peakDate = peakDay.date;
+        peakDoses = peakDay.doses;
+        peakQuantity = peakDay.totalQuantity;
       }
     }
+
+    if (input.decrease) {
+      const holdDays = input.holdDays ?? 0;
+      const holdEndOffset = currentOffset + holdDays;
+      for (
+        let offset = currentOffset + 1;
+        offset <= holdEndOffset;
+        offset += 1
+      ) {
+        pushDay(offset, "hold");
+        currentOffset = offset;
+      }
+      const decreaseStartOffset = increaseEndOffset + holdDays;
+      runPhase(
+        input.decrease,
+        "decrease",
+        decreaseStartOffset,
+        false,
+        true,
+      );
+    }
+  } else if (input.decrease) {
+    runPhase(input.decrease, "decrease", 0, false, true);
   }
 
-  if (input.plan === "decrease" || input.plan === "increase-hold-decrease") {
-    const baseUnits =
-      input.plan === "decrease" ? startTotalUnits : getTotalUnits(currentUnits);
-    const decrease = getPhaseSteps(
-      baseUnits,
-      input.decrease,
-      input.quantityIncrement,
-      "decrease",
-    );
-    let cursor = activeMeals.indexOf(input.decrease.startMeal);
-    if (cursor < 0) {
-      throw new Error("Validated decrease meal is not active.");
-    }
-
-    let changeOffset =
-      input.plan === "decrease"
-        ? input.decrease.everyDays
-        : currentOffset + input.holdDays;
-    for (let step = 1n; step <= decrease.steps; step += 1n) {
-      const nextUnits = cloneUnits(currentUnits);
-      cursor = applyChangeUnits(
-        nextUnits,
-        decrease.amountUnits,
-        activeMeals,
-        cursor,
-        "decrease",
-      );
-      const isEnd = step === decrease.steps;
-      appendChange(
-        changeOffset,
-        nextUnits,
-        "decrease",
-        isEnd ? { isEndDay: true } : {},
-      );
-      changeOffset += input.decrease.everyDays;
-    }
-  }
-
-  if (input.plan === "increase" && days.length > 0) {
-    days[days.length - 1].isEndDay = true;
+  if (input.increase && !input.decrease && input.increase.endpoint === "date") {
+    const lastDay = days.at(-1);
+    if (lastDay) lastDay.isEndDay = true;
   }
 
   const startDay = days[0];
@@ -352,6 +355,7 @@ function buildSchedule(input: ScheduleInput): ScheduleResult {
   if (!startDay || !endDay) {
     throw new Error("Validated schedule produced no dates.");
   }
+  endDay.isEndDay = true;
 
   return {
     days,

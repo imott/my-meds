@@ -1,26 +1,25 @@
-import type {
-  DoseFrequency,
-  Meal,
-  SchedulePlan,
-} from "../../domain/scheduleTypes";
+import type { Meal } from "../../domain/scheduleTypes";
 
 export interface ScheduleSetupValues {
-  plan: SchedulePlan;
   startDate: string;
-  dosesPerDay: "1" | "2" | "3";
-  singleDailyMeal: Meal;
+  meals: Meal[];
   startingDoses: Record<Meal, string>;
   quantityIncrement: string;
+  increaseEnabled: boolean;
+  increaseEndpoint: "target" | "date";
   increaseEveryDays: string;
   increaseAmount: string;
   increaseTargetTotal: string;
   increaseEndDate: string;
   increaseStartMeal: Meal;
-  holdDays: string;
+  decreaseEnabled: boolean;
+  decreaseEndpoint: "target" | "date";
   decreaseEveryDays: string;
   decreaseAmount: string;
   decreaseTargetTotal: string;
+  decreaseEndDate: string;
   decreaseStartMeal: Meal;
+  holdDays: string;
 }
 
 export interface DoseAtMeal {
@@ -47,11 +46,10 @@ export interface ScheduleDayPresentation {
 }
 
 export interface SchedulePresentation {
-  plan: SchedulePlan;
   planLabel: string;
   startDate: string;
   endDate: string;
-  dosesPerDay: DoseFrequency;
+  meals: Meal[];
   quantityIncrement: string;
   startQuantity: string;
   endQuantity: string;

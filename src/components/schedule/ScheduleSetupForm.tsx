@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { getActiveMeals, mealLabels } from "../../domain/mealUtils";
-import type { Meal, SchedulePlan, ScheduleValidationError } from "../../domain/scheduleTypes";
+import { getActiveMeals, isMeal, mealLabels, mealOrder } from "../../domain/mealUtils";
+import type { Meal, ScheduleValidationError } from "../../domain/scheduleTypes";
 import { SafetyNotice } from "./SafetyNotice";
 import type { ScheduleSetupValues } from "./types";
 import "./schedule-presentation.css";
@@ -12,45 +12,32 @@ interface ScheduleSetupFormProps {
 }
 
 const emptyValues: ScheduleSetupValues = {
-  plan: "increase",
   startDate: "",
-  dosesPerDay: "1",
-  singleDailyMeal: "breakfast",
+  meals: ["breakfast", "dinner"],
   startingDoses: {
-    breakfast: "",
-    lunch: "",
-    dinner: "",
+    breakfast: "0",
+    lunch: "0",
+    dinner: "0",
   },
-  quantityIncrement: "",
-  increaseEveryDays: "",
-  increaseAmount: "",
-  increaseTargetTotal: "",
+  quantityIncrement: "0",
+  increaseEnabled: true,
+  increaseEndpoint: "target",
+  increaseEveryDays: "0",
+  increaseAmount: "1",
+  increaseTargetTotal: "0",
   increaseEndDate: "",
   increaseStartMeal: "breakfast",
-  holdDays: "",
-  decreaseEveryDays: "",
-  decreaseAmount: "",
-  decreaseTargetTotal: "",
+  decreaseEnabled: false,
+  decreaseEndpoint: "target",
+  decreaseEveryDays: "0",
+  decreaseAmount: "1",
+  decreaseTargetTotal: "0",
+  decreaseEndDate: "",
   decreaseStartMeal: "breakfast",
+  holdDays: "0",
 };
 
-const phaseFields = {
-  increase: {
-    everyDays: "increaseEveryDays",
-    amount: "increaseAmount",
-    targetTotal: "increaseTargetTotal",
-    startMeal: "increaseStartMeal",
-  },
-  decrease: {
-    everyDays: "decreaseEveryDays",
-    amount: "decreaseAmount",
-    targetTotal: "decreaseTargetTotal",
-    startMeal: "decreaseStartMeal",
-  },
-} as const;
-
-type PhaseName = keyof typeof phaseFields;
-type FlatField = Exclude<keyof ScheduleSetupValues, "startingDoses">;
+type PhaseName = "increase" | "decrease";
 
 export function ScheduleSetupForm({
   initialValues,
@@ -60,42 +47,40 @@ export function ScheduleSetupForm({
   const [values, setValues] = useState<ScheduleSetupValues>({
     ...emptyValues,
     ...initialValues,
+    meals: initialValues?.meals
+      ? [...initialValues.meals]
+      : [...emptyValues.meals],
     startingDoses: {
       ...emptyValues.startingDoses,
       ...initialValues?.startingDoses,
     },
   });
 
-  function update<K extends FlatField>(key: K, value: ScheduleSetupValues[K]) {
+  function update<K extends keyof ScheduleSetupValues>(
+    key: K,
+    value: ScheduleSetupValues[K],
+  ) {
     setValues((current) => ({ ...current, [key]: value }));
   }
 
-  function updateFrequency(dosesPerDay: ScheduleSetupValues["dosesPerDay"]) {
+  function updateMeals(meal: Meal, checked: boolean) {
     setValues((current) => {
-      const activeMeals = getActiveMeals(
-        Number(dosesPerDay),
-        current.singleDailyMeal,
-      );
+      const selectedMeals = checked
+        ? [...current.meals, meal]
+        : current.meals.filter((selected) => selected !== meal);
+      const activeMeals = getActiveMeals(selectedMeals);
+      const nextMeal = activeMeals[0] ?? "breakfast";
       return {
         ...current,
-        dosesPerDay,
+        meals: selectedMeals,
         increaseStartMeal: activeMeals.includes(current.increaseStartMeal)
           ? current.increaseStartMeal
-          : activeMeals[0],
+          : nextMeal,
         decreaseStartMeal: activeMeals.includes(current.decreaseStartMeal)
           ? current.decreaseStartMeal
-          : activeMeals[0],
+          : nextMeal,
       };
     });
-  }
-
-  function updateSingleMeal(singleDailyMeal: Meal) {
-    setValues((current) => ({
-      ...current,
-      singleDailyMeal,
-      increaseStartMeal: singleDailyMeal,
-      decreaseStartMeal: singleDailyMeal,
-    }));
   }
 
   function updateStartingDose(meal: Meal, value: string) {
@@ -110,8 +95,7 @@ export function ScheduleSetupForm({
     onSubmit(values);
   }
 
-  const frequency = Number(values.dosesPerDay);
-  const activeMeals = getActiveMeals(frequency, values.singleDailyMeal);
+  const activeMeals = getActiveMeals(values.meals);
   const errorsFor = (field: string) =>
     errors.filter((error) => error.field === field);
   const fieldId = (field: string) =>
@@ -121,25 +105,23 @@ export function ScheduleSetupForm({
       .filter(Boolean)
       .join(" ") || undefined;
 
-  function renderPhase(
-    phase: PhaseName,
-    title: string,
-    endOnDate = false,
-  ) {
-    const fields = phaseFields[phase];
-    const everyField = fields.everyDays;
-    const amountField = fields.amount;
-    const targetField = fields.targetTotal;
-    const mealField = fields.startMeal;
+  function renderPhase(phase: PhaseName) {
+    const title = phase === "increase" ? "Increase" : "Decrease";
+    const endpoint = values[`${phase}Endpoint`];
+    const everyField = `${phase}EveryDays` as const;
+    const amountField = `${phase}Amount` as const;
+    const targetField = `${phase}TargetTotal` as const;
+    const endDateField = `${phase}EndDate` as const;
+    const mealField = `${phase}StartMeal` as const;
     const startMeal = values[mealField];
-    const helpId = `${fieldId(phase)}-meal-order-help`;
+    const mealHelpId = `${fieldId(phase)}-meal-order-help`;
 
     return (
       <fieldset className="schedule-fieldset" key={phase}>
-        <legend>{title}</legend>
+        <legend>{title} settings</legend>
         <div className="schedule-form-grid">
           <label className="schedule-field" htmlFor={fieldId(everyField)}>
-            <span>{phase === "increase" ? "Increase" : "Decrease"} every (days)</span>
+            <span>{title} every (days)</span>
             <input
               id={fieldId(everyField)}
               name={everyField}
@@ -152,11 +134,15 @@ export function ScheduleSetupForm({
               aria-describedby={describedBy(everyField)}
               onChange={(event) => update(everyField, event.currentTarget.value)}
             />
-            <FieldErrors field={everyField} errors={errorsFor(everyField)} id={fieldId(everyField)} />
+            <FieldErrors
+              field={everyField}
+              errors={errorsFor(everyField)}
+              id={fieldId(everyField)}
+            />
           </label>
 
           <label className="schedule-field" htmlFor={fieldId(amountField)}>
-            <span>Change amount (pills)</span>
+            <span>Pills to {phase === "increase" ? "add" : "remove"} each time</span>
             <input
               id={fieldId(amountField)}
               name={amountField}
@@ -170,36 +156,40 @@ export function ScheduleSetupForm({
               aria-describedby={describedBy(amountField)}
               onChange={(event) => update(amountField, event.currentTarget.value)}
             />
-            <FieldErrors field={amountField} errors={errorsFor(amountField)} id={fieldId(amountField)} />
+            <FieldErrors
+              field={amountField}
+              errors={errorsFor(amountField)}
+              id={fieldId(amountField)}
+            />
           </label>
 
-          {endOnDate ? (
-            <label className="schedule-field" htmlFor="schedule-increaseEndDate">
-              <span>Last date to increase the dose</span>
+          <fieldset className="schedule-choice-group">
+            <legend>{title} ends</legend>
+            <label className="schedule-choice">
               <input
-                id="schedule-increaseEndDate"
-                name="increaseEndDate"
-                type="date"
-                required
-                value={values.increaseEndDate}
-                aria-invalid={errorsFor("increaseEndDate").length > 0}
-                aria-describedby={describedBy("increaseEndDate")}
-                onChange={(event) =>
-                  update("increaseEndDate", event.currentTarget.value)
-                }
+                type="radio"
+                name={`${phase}Endpoint`}
+                value="target"
+                checked={endpoint === "target"}
+                onChange={() => update(`${phase}Endpoint`, "target")}
               />
-              <span className="schedule-help-text">
-                Dose changes occur at the entered interval through this date.
-              </span>
-              <FieldErrors
-                field="increaseEndDate"
-                errors={errorsFor("increaseEndDate")}
-                id={fieldId("increaseEndDate")}
-              />
+              <span>At a daily total</span>
             </label>
-          ) : (
+            <label className="schedule-choice">
+              <input
+                type="radio"
+                name={`${phase}Endpoint`}
+                value="date"
+                checked={endpoint === "date"}
+                onChange={() => update(`${phase}Endpoint`, "date")}
+              />
+              <span>On a date</span>
+            </label>
+          </fieldset>
+
+          {endpoint === "target" ? (
             <label className="schedule-field" htmlFor={fieldId(targetField)}>
-              <span>Target total (pills per day)</span>
+              <span>{title} to this daily total (pills across meals)</span>
               <input
                 id={fieldId(targetField)}
                 name={targetField}
@@ -219,6 +209,30 @@ export function ScheduleSetupForm({
                 id={fieldId(targetField)}
               />
             </label>
+          ) : (
+            <label className="schedule-field" htmlFor={fieldId(endDateField)}>
+              <span>{title} through this date</span>
+              <input
+                id={fieldId(endDateField)}
+                name={endDateField}
+                type="date"
+                required
+                value={values[endDateField]}
+                aria-invalid={errorsFor(endDateField).length > 0}
+                aria-describedby={describedBy(endDateField)}
+                onChange={(event) => update(endDateField, event.currentTarget.value)}
+              />
+              <span className="schedule-help-text">
+                {phase === "decrease"
+                  ? "Changes happen at the selected interval. This is a cutoff; the calendar keeps the last calculated dose through this date."
+                  : "Increases happen at the selected interval. The calendar continues through this date at the latest calculated dose."}
+              </span>
+              <FieldErrors
+                field={endDateField}
+                errors={errorsFor(endDateField)}
+                id={fieldId(endDateField)}
+              />
+            </label>
           )}
 
           <label className="schedule-field" htmlFor={fieldId(mealField)}>
@@ -228,22 +242,29 @@ export function ScheduleSetupForm({
               name={mealField}
               value={startMeal}
               aria-invalid={errorsFor(mealField).length > 0}
-              aria-describedby={describedBy(mealField, helpId)}
-              onChange={(event) =>
-                update(mealField, event.currentTarget.value as Meal)
-              }
+              aria-describedby={describedBy(mealField, mealHelpId)}
+              onChange={(event) => {
+                if (isMeal(event.currentTarget.value)) {
+                  update(mealField, event.currentTarget.value);
+                }
+              }}
             >
+              {activeMeals.length === 0 && <option value="">Select a meal</option>}
               {activeMeals.map((meal) => (
                 <option key={meal} value={meal}>
                   {mealLabels[meal]}
                 </option>
               ))}
             </select>
-            <span className="schedule-help-text" id={helpId}>
-              Each pill increment rotates through active meals from this starting
-              meal; decreasing skips meals that are already at zero.
+            <span className="schedule-help-text" id={mealHelpId}>
+              Each change rotates through selected meals from this starting
+              meal; decreases skip meals already at zero.
             </span>
-            <FieldErrors field={mealField} errors={errorsFor(mealField)} id={fieldId(mealField)} />
+            <FieldErrors
+              field={mealField}
+              errors={errorsFor(mealField)}
+              id={fieldId(mealField)}
+            />
           </label>
         </div>
       </fieldset>
@@ -258,8 +279,7 @@ export function ScheduleSetupForm({
           <h1>Create a medication calendar</h1>
           <p>
             Enter the clinician-defined dose plan. The calendar shows the
-            amount to take at each meal; review it before sharing with a
-            patient.
+            amount to take at each selected meal; review it before sharing.
           </p>
         </header>
 
@@ -286,31 +306,8 @@ export function ScheduleSetupForm({
 
         <form className="schedule-form" onSubmit={handleSubmit}>
           <fieldset className="schedule-fieldset">
-            <legend>Schedule plan</legend>
+            <legend>Schedule</legend>
             <div className="schedule-form-grid">
-              <label className="schedule-field" htmlFor="schedule-plan">
-                <span>Plan type</span>
-                <select
-                  id="schedule-plan"
-                  name="plan"
-                  value={values.plan}
-                  aria-invalid={errorsFor("plan").length > 0}
-                  aria-describedby={describedBy("plan")}
-                  onChange={(event) =>
-                    update("plan", event.currentTarget.value as SchedulePlan)
-                  }
-                >
-                  <option value="increase-until-date">
-                    Increase through a date
-                  </option>
-                  <option value="increase">Increase to a target dose</option>
-                  <option value="decrease">Decrease to a target dose</option>
-                  <option value="increase-hold-decrease">
-                    Increase, hold, then decrease
-                  </option>
-                </select>
-                <FieldErrors field="plan" errors={errorsFor("plan")} id={fieldId("plan")} />
-              </label>
               <label className="schedule-field" htmlFor="schedule-start-date">
                 <span>First date of this schedule</span>
                 <input
@@ -323,61 +320,80 @@ export function ScheduleSetupForm({
                   aria-describedby={describedBy("startDate")}
                   onChange={(event) => update("startDate", event.currentTarget.value)}
                 />
-                <FieldErrors field="startDate" errors={errorsFor("startDate")} id={fieldId("startDate")} />
+                <FieldErrors
+                  field="startDate"
+                  errors={errorsFor("startDate")}
+                  id={fieldId("startDate")}
+                />
               </label>
+
+              <fieldset className="schedule-choice-group">
+                <legend>Schedule phases (select one or both)</legend>
+                <label className="schedule-choice">
+                  <input
+                    type="checkbox"
+                    name="increaseEnabled"
+                    checked={values.increaseEnabled}
+                    onChange={(event) =>
+                      update("increaseEnabled", event.currentTarget.checked)
+                    }
+                  />
+                  <span>Increase</span>
+                </label>
+                <label className="schedule-choice">
+                  <input
+                    type="checkbox"
+                    name="decreaseEnabled"
+                    checked={values.decreaseEnabled}
+                    onChange={(event) =>
+                      update("decreaseEnabled", event.currentTarget.checked)
+                    }
+                  />
+                  <span>Decrease</span>
+                </label>
+                <FieldErrors
+                  field="phases"
+                  errors={errorsFor("phases")}
+                  id={fieldId("phases")}
+                />
+              </fieldset>
             </div>
           </fieldset>
 
           <fieldset className="schedule-fieldset">
-            <legend>Dose times and starting amounts</legend>
-            <div className="schedule-form-grid">
-              <label className="schedule-field" htmlFor="schedule-doses-per-day">
-                <span>Dose times per day</span>
-                <select
-                  id="schedule-doses-per-day"
-                  name="dosesPerDay"
-                  value={values.dosesPerDay}
-                  aria-invalid={errorsFor("dosesPerDay").length > 0}
-                  aria-describedby={describedBy("dosesPerDay")}
-                  onChange={(event) =>
-                    updateFrequency(event.currentTarget.value as "1" | "2" | "3")
-                  }
-                >
-                  <option value="1">Once daily</option>
-                  <option value="2">Twice daily (breakfast and dinner)</option>
-                  <option value="3">Three times daily (breakfast, lunch, and dinner)</option>
-                </select>
-                <FieldErrors field="dosesPerDay" errors={errorsFor("dosesPerDay")} id={fieldId("dosesPerDay")} />
-              </label>
-
-              {frequency === 1 && (
-                <label className="schedule-field" htmlFor="schedule-single-daily-meal">
-                  <span>Time of day</span>
-                  <select
-                    id="schedule-single-daily-meal"
-                    name="singleDailyMeal"
-                    value={values.singleDailyMeal}
-                    aria-invalid={errorsFor("singleDailyMeal").length > 0}
-                    aria-describedby={describedBy("singleDailyMeal")}
+            <legend>When to take the medication</legend>
+            <p className="schedule-help-text">
+              Select any meal times that apply. You can choose one, two, or all
+              three.
+            </p>
+            <div className="schedule-choice-grid">
+              {mealOrder.map((meal) => (
+                <label className="schedule-choice schedule-choice-card" key={meal}>
+                  <input
+                    type="checkbox"
+                    name="meals"
+                    value={meal}
+                    checked={values.meals.includes(meal)}
                     onChange={(event) =>
-                      updateSingleMeal(event.currentTarget.value as Meal)
+                      updateMeals(meal, event.currentTarget.checked)
                     }
-                  >
-                    {(["breakfast", "lunch", "dinner"] as const).map((meal) => (
-                      <option key={meal} value={meal}>
-                        {mealLabels[meal]}
-                      </option>
-                    ))}
-                  </select>
-                  <FieldErrors field="singleDailyMeal" errors={errorsFor("singleDailyMeal")} id={fieldId("singleDailyMeal")} />
+                  />
+                  <span>{mealLabels[meal]}</span>
                 </label>
-              )}
+              ))}
+            </div>
+            <FieldErrors
+              field="meals"
+              errors={errorsFor("meals")}
+              id={fieldId("meals")}
+            />
 
+            <div className="schedule-form-grid schedule-starting-doses">
               {activeMeals.map((meal) => {
                 const field = `startingDose${meal[0].toUpperCase()}${meal.slice(1)}`;
                 return (
                   <label className="schedule-field" htmlFor={fieldId(field)} key={meal}>
-                    <span>{mealLabels[meal]} starting dose (pills per day)</span>
+                    <span>{mealLabels[meal]} starting dose (pills)</span>
                     <input
                       id={fieldId(field)}
                       name={field}
@@ -393,13 +409,20 @@ export function ScheduleSetupForm({
                         updateStartingDose(meal, event.currentTarget.value)
                       }
                     />
-                    <FieldErrors field={field} errors={errorsFor(field)} id={fieldId(field)} />
+                    <FieldErrors
+                      field={field}
+                      errors={errorsFor(field)}
+                      id={fieldId(field)}
+                    />
                   </label>
                 );
               })}
 
-              <label className="schedule-field" htmlFor="schedule-quantity-increment">
-                <span>Smallest pill increment used (pills)</span>
+              <label
+                className="schedule-field"
+                htmlFor="schedule-quantity-increment"
+              >
+                <span>Dose step size (pills)</span>
                 <input
                   id="schedule-quantity-increment"
                   name="quantityIncrement"
@@ -415,38 +438,40 @@ export function ScheduleSetupForm({
                     update("quantityIncrement", event.currentTarget.value)
                   }
                 />
-                <FieldErrors field="quantityIncrement" errors={errorsFor("quantityIncrement")} id={fieldId("quantityIncrement")} />
+                <span className="schedule-help-text">
+                  Smallest amount added or removed per change, such as 0.5 for
+                  half-pill steps.
+                </span>
+                <FieldErrors
+                  field="quantityIncrement"
+                  errors={errorsFor("quantityIncrement")}
+                  id={fieldId("quantityIncrement")}
+                />
               </label>
             </div>
             <p className="schedule-help-text">
-              For twice-daily schedules, doses are at breakfast and dinner. For
-              three times daily, doses are at breakfast, lunch, and dinner.
-              Starting amounts are entered separately for each active meal.
+              Daily total means the sum of the doses at all selected meals. For
+              example, 1 pill at breakfast plus 2 at dinner is 3 pills per day.
             </p>
+            {activeMeals.length === 0 && (
+              <p className="schedule-help-text">
+                Select at least one meal time to enter starting doses.
+              </p>
+            )}
           </fieldset>
 
-          {(values.plan === "increase" ||
-            values.plan === "increase-until-date" ||
-            values.plan === "increase-hold-decrease") &&
-            renderPhase(
-              "increase",
-              "Increase phase",
-              values.plan === "increase-until-date",
-            )}
+          {values.increaseEnabled && renderPhase("increase")}
 
-          {values.plan === "increase-hold-decrease" && (
+          {values.increaseEnabled && values.decreaseEnabled && (
             <fieldset className="schedule-fieldset">
-              <legend>Hold at the increase target</legend>
+              <legend>Hold at the increase level</legend>
               <label className="schedule-field" htmlFor="schedule-hold-days">
-                <span>
-                  Days at target before decreasing (including the day it is
-                  reached)
-                </span>
+                <span>Additional days to hold before decreasing</span>
                 <input
                   id="schedule-hold-days"
                   name="holdDays"
                   type="number"
-                  min="1"
+                  min="0"
                   step="1"
                   required
                   value={values.holdDays}
@@ -454,14 +479,16 @@ export function ScheduleSetupForm({
                   aria-describedby={describedBy("holdDays")}
                   onChange={(event) => update("holdDays", event.currentTarget.value)}
                 />
-                <FieldErrors field="holdDays" errors={errorsFor("holdDays")} id={fieldId("holdDays")} />
+                <FieldErrors
+                  field="holdDays"
+                  errors={errorsFor("holdDays")}
+                  id={fieldId("holdDays")}
+                />
               </label>
             </fieldset>
           )}
 
-          {(values.plan === "decrease" ||
-            values.plan === "increase-hold-decrease") &&
-            renderPhase("decrease", "Decrease phase")}
+          {values.decreaseEnabled && renderPhase("decrease")}
 
           <button className="schedule-button" type="submit">
             Generate calendar
