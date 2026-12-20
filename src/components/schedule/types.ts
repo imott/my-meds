@@ -1,34 +1,67 @@
-export type ScheduleDirection = "increase" | "decrease";
-export type ScheduleMode = "fixed-daily-change" | "target-date";
+import type {
+  DoseFrequency,
+  Meal,
+  SchedulePlan,
+} from "../../domain/scheduleTypes";
 
 export interface ScheduleSetupValues {
-  direction: ScheduleDirection;
-  mode: ScheduleMode;
+  plan: SchedulePlan;
   startDate: string;
-  startQuantity: string;
+  dosesPerDay: "1" | "2" | "3";
+  singleDailyMeal: Meal;
+  startingDoses: Record<Meal, string>;
   quantityIncrement: string;
-  dailyChange: string;
-  endQuantity: string;
-  targetDate: string;
-  targetQuantity: string;
-  clinicianApproved: boolean;
+  increaseEveryDays: string;
+  increaseAmount: string;
+  increaseTargetTotal: string;
+  increaseEndDate: string;
+  increaseStartMeal: Meal;
+  holdDays: string;
+  decreaseEveryDays: string;
+  decreaseAmount: string;
+  decreaseTargetTotal: string;
+  decreaseStartMeal: Meal;
+}
+
+export interface DoseAtMeal {
+  meal: Meal;
+  quantity: string;
+}
+
+export interface SchedulePhasePresentation {
+  everyDays: string;
+  amount: string;
+  targetTotal?: string;
+  endDate?: string;
+  startMeal: Meal;
 }
 
 export interface ScheduleDayPresentation {
   date: string;
-  quantity: string;
+  doses: DoseAtMeal[];
+  totalQuantity: string;
+  phase: string;
   isStartDay: boolean;
-  isTargetDay: boolean;
+  isPeakDay: boolean;
+  isEndDay: boolean;
 }
 
 export interface SchedulePresentation {
-  direction: ScheduleDirection;
-  mode: ScheduleMode;
+  plan: SchedulePlan;
+  planLabel: string;
   startDate: string;
-  startQuantity: string;
   endDate: string;
-  endQuantity: string;
+  dosesPerDay: DoseFrequency;
   quantityIncrement: string;
-  quantityUnit: string;
+  startQuantity: string;
+  endQuantity: string;
+  startingDoses: DoseAtMeal[];
+  endingDoses: DoseAtMeal[];
+  peakDate?: string;
+  peakQuantity?: string;
+  peakDoses?: DoseAtMeal[];
+  increase?: SchedulePhasePresentation;
+  holdDays?: number;
+  decrease?: SchedulePhasePresentation;
   days: ScheduleDayPresentation[];
 }

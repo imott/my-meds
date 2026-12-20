@@ -1,41 +1,76 @@
-export type ScheduleDirection = "increase" | "decrease";
-export type ScheduleMode = "fixed-daily-change" | "target-date";
+export type Meal = "breakfast" | "lunch" | "dinner";
+export type DoseFrequency = 1 | 2 | 3;
+export type SchedulePlan =
+  | "increase"
+  | "increase-until-date"
+  | "decrease"
+  | "increase-hold-decrease";
+export type SchedulePhase = "start" | "increase" | "hold" | "decrease";
+
+export type MealDoses = Record<Meal, number>;
+
+export interface ScheduleChangeInput {
+  everyDays: number;
+  amount: number;
+  startMeal: Meal;
+}
+
+export interface SchedulePhaseInput extends ScheduleChangeInput {
+  targetTotal: number;
+}
 
 interface CommonScheduleInput {
-  direction: ScheduleDirection;
   startDate: string;
-  startQuantity: number;
+  dosesPerDay: DoseFrequency;
+  singleDailyMeal: Meal;
+  startingDoses: MealDoses;
   quantityIncrement: number;
-  clinicianApproved: boolean;
 }
 
-export interface FixedDailyChangeInput extends CommonScheduleInput {
-  mode: "fixed-daily-change";
-  dailyChange: number;
-  endQuantity: number;
-}
-
-export interface TargetDateInput extends CommonScheduleInput {
-  mode: "target-date";
-  targetDate: string;
-  targetQuantity: number;
-}
-
-export type ScheduleInput = FixedDailyChangeInput | TargetDateInput;
+export type ScheduleInput = CommonScheduleInput &
+  (
+    | {
+        plan: "increase";
+        increase: SchedulePhaseInput;
+      }
+    | {
+        plan: "increase-until-date";
+        increase: ScheduleChangeInput;
+        increaseEndDate: string;
+      }
+    | {
+        plan: "decrease";
+        decrease: SchedulePhaseInput;
+      }
+    | {
+        plan: "increase-hold-decrease";
+        increase: SchedulePhaseInput;
+        holdDays: number;
+        decrease: SchedulePhaseInput;
+      }
+  );
 
 export interface ScheduleDay {
   date: string;
-  quantity: number;
+  doses: MealDoses;
+  totalQuantity: number;
+  phase: SchedulePhase;
   isStartDay: boolean;
-  isTargetDay: boolean;
+  isPeakDay: boolean;
+  isEndDay: boolean;
 }
 
 export interface ScheduleResult {
   days: ScheduleDay[];
-  startQuantity: number;
-  endQuantity: number;
   startDate: string;
   endDate: string;
+  startingDoses: MealDoses;
+  endingDoses: MealDoses;
+  startQuantity: number;
+  endQuantity: number;
+  peakDate?: string;
+  peakDoses?: MealDoses;
+  peakQuantity?: number;
 }
 
 export interface ScheduleOptions {

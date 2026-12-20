@@ -115,8 +115,7 @@
 .schedule-field input:focus-visible,
 .schedule-field select:focus-visible,
 .schedule-button:focus-visible,
-.schedule-text-button:focus-visible,
-.schedule-confirmation input:focus-visible {
+.schedule-text-button:focus-visible {
   outline: 3px solid #176a48;
   outline-offset: 2px;
 }
@@ -154,32 +153,6 @@
 
 .schedule-field input[aria-invalid="true"],
 .schedule-field select[aria-invalid="true"],
-.schedule-confirmation input[aria-invalid="true"] {
-  outline: 2px solid #8a1f11;
-  outline-offset: 1px;
-}
-
-.schedule-confirmation {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  margin: 0.5rem 0 0.75rem;
-  padding: 1rem;
-  border: 1px solid #c8d7ce;
-  border-radius: 0.65rem;
-  background: #fff;
-  font-weight: 650;
-  line-height: 1.5;
-}
-
-.schedule-confirmation input {
-  width: 1.2rem;
-  height: 1.2rem;
-  flex: 0 0 auto;
-  margin-top: 0.1rem;
-  accent-color: #176a48;
-}
-
 .schedule-button,
 .schedule-text-button {
   display: inline-flex;
@@ -247,11 +220,19 @@
   color: #123b2b;
 }
 
+.schedule-calendar-wrapper {
+  overflow-x: auto;
+}
+
 .schedule-calendar,
 .schedule-list {
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
+}
+
+.schedule-calendar {
+  min-width: 39rem;
 }
 
 .schedule-calendar th,
@@ -268,7 +249,7 @@
 }
 
 .schedule-calendar-day {
-  height: 5.2rem;
+  min-height: 5.2rem;
   padding: 0.35rem;
   vertical-align: top;
 }
@@ -277,11 +258,26 @@
   font-weight: 750;
 }
 
-.schedule-calendar-quantity {
-  display: block;
-  margin-top: 0.35rem;
+.schedule-calendar-dose-list {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.3rem 0 0;
+  padding: 0;
   color: #123b2b;
-  font-weight: 750;
+  font-size: 0.75rem;
+  font-weight: 650;
+  list-style: none;
+}
+
+.schedule-calendar-dose-list li {
+  overflow-wrap: anywhere;
+}
+
+.schedule-calendar-no-dose {
+  display: block;
+  margin-top: 0.3rem;
+  color: #52635a;
+  font-size: 0.7rem;
 }
 
 .schedule-calendar-empty {
@@ -305,8 +301,13 @@
   background: #e9f4ed;
 }
 
-.schedule-calendar-day.is-target-day,
-.schedule-list tr.is-target-day {
+.schedule-calendar-day.is-peak-day,
+.schedule-list tr.is-peak-day {
+  box-shadow: inset 0 0 0 2px #8a4b00;
+}
+
+.schedule-calendar-day.is-end-day,
+.schedule-list tr.is-end-day {
   box-shadow: inset 0 0 0 2px #8a4b00;
 }
 
@@ -362,14 +363,15 @@
   }
 
   .schedule-calendar-day {
-    height: 4.5rem;
+    min-height: 4.5rem;
     padding: 0.2rem;
     font-size: 0.78rem;
   }
 
-  .schedule-calendar-quantity {
+  .schedule-calendar-dose-list,
+  .schedule-calendar-no-dose {
     margin-top: 0.2rem;
-    font-size: 0.8rem;
+    font-size: 0.7rem;
   }
 
   .schedule-day-marker {

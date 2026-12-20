@@ -1,18 +1,13 @@
 export function SafetyNotice() {
   return (
     <aside className="schedule-safety-notice" aria-labelledby="schedule-safety-title">
-      <h2 id="schedule-safety-title">Important medication safety information</h2>
+      <h2 id="schedule-safety-title">Clinician review required</h2>
       <p>
-        This tool only calculates a schedule from values entered by the user. It
-        does not recommend or validate a medication regimen. Use only a
-        schedule prescribed or explicitly approved by a doctor or pharmacist.
-        If any value is uncertain, do not use the generated schedule; confirm it
-        with the healthcare professional.
-      </p>
-      <p>
-        The target-date mode distributes the entered start and target quantities
-        mathematically. A mathematical progression is not a clinical
-        recommendation.
+        This tool is intended for clinician use, not patient self-service. It
+        organizes clinician-entered dosing instructions into a calendar; it
+        does not recommend doses or determine whether a medication plan is
+        appropriate. Verify every meal, amount, date, and transition before
+        sharing the calendar with a patient.
       </p>
     </aside>
   );

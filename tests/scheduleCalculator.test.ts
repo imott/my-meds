@@ -1,207 +1,538 @@
 import { describe, expect, it } from "vitest";
 import { calculateSchedule } from "../src/domain/scheduleCalculator";
-import type { ScheduleInput, ScheduleResult } from "../src/domain/scheduleTypes";
+import type {
+  MealDoses,
+  ScheduleInput,
+  ScheduleResult,
+} from "../src/domain/scheduleTypes";
 
-const fixedInput = (overrides: Partial<Extract<ScheduleInput, { mode: "fixed-daily-change" }>> = {}) => ({
-  mode: "fixed-daily-change" as const,
-  direction: "increase" as const,
-  startDate: "2026-01-01",
-  startQuantity: 1,
-  quantityIncrement: 0.5,
-  dailyChange: 0.5,
-  endQuantity: 2,
-  clinicianApproved: true,
+type IncreaseInput = Extract<ScheduleInput, { plan: "increase" }>;
+type DateIncreaseInput = Extract<
+  ScheduleInput,
+  { plan: "increase-until-date" }
+>;
+type DecreaseInput = Extract<ScheduleInput, { plan: "decrease" }>;
+type CombinedInput = Extract<
+  ScheduleInput,
+  { plan: "increase-hold-decrease" }
+>;
+
+const startingDoses = (
+  overrides: Partial<MealDoses> = {},
+): MealDoses => ({
+  breakfast: 1,
+  lunch: 0,
+  dinner: 1,
   ...overrides,
 });
 
-const targetInput = (overrides: Partial<Extract<ScheduleInput, { mode: "target-date" }>> = {}) => ({
-  mode: "target-date" as const,
-  direction: "increase" as const,
-  startDate: "2024-02-28",
-  startQuantity: 1,
-  quantityIncrement: 0.5,
-  targetDate: "2024-03-01",
-  targetQuantity: 2,
-  clinicianApproved: true,
+const commonInput = {
+  startDate: "2026-01-01",
+  dosesPerDay: 3 as const,
+  singleDailyMeal: "breakfast" as const,
+  startingDoses: startingDoses(),
+  quantityIncrement: 1,
+};
+
+const increaseInput = (
+  overrides: Partial<IncreaseInput> = {},
+): IncreaseInput => ({
+  ...commonInput,
+  plan: "increase",
+  increase: {
+    everyDays: 1,
+    amount: 1,
+    targetTotal: 4,
+    startMeal: "dinner",
+  },
+  ...overrides,
+});
+
+const dateIncreaseInput = (
+  overrides: Partial<DateIncreaseInput> = {},
+): DateIncreaseInput => ({
+  ...commonInput,
+  plan: "increase-until-date",
+  increaseEndDate: "2026-01-06",
+  increase: {
+    everyDays: 2,
+    amount: 1,
+    startMeal: "dinner",
+  },
+  ...overrides,
+});
+
+const decreaseInput = (
+  overrides: Partial<DecreaseInput> = {},
+): DecreaseInput => ({
+  ...commonInput,
+  plan: "decrease",
+  decrease: {
+    everyDays: 2,
+    amount: 1,
+    targetTotal: 0,
+    startMeal: "breakfast",
+  },
+  ...overrides,
+});
+
+const combinedInput = (
+  overrides: Partial<CombinedInput> = {},
+): CombinedInput => ({
+  ...commonInput,
+  plan: "increase-hold-decrease",
+  increase: {
+    everyDays: 1,
+    amount: 1,
+    targetTotal: 5,
+    startMeal: "dinner",
+  },
+  holdDays: 2,
+  decrease: {
+    everyDays: 2,
+    amount: 1,
+    targetTotal: 1,
+    startMeal: "breakfast",
+  },
   ...overrides,
 });
 
 function getSchedule(result: ReturnType<typeof calculateSchedule>): ScheduleResult {
-  if (!result.ok) throw new Error(result.errors.map((error) => error.message).join("; "));
+  if (!result.ok) {
+    throw new Error(result.errors.map((error) => error.message).join("; "));
+  }
   return result.schedule;
 }
 
-describe("calculateSchedule fixed daily change", () => {
-  it("applies an exact increasing change from the starting day through a non-zero endpoint", () => {
-    const result = getSchedule(calculateSchedule(fixedInput()));
-    expect(result.days.map(({ date, quantity }) => [date, quantity])).toEqual([
-      ["2026-01-01", 1],
-      ["2026-01-02", 1.5],
-      ["2026-01-03", 2],
+describe("calculateSchedule increase phase", () => {
+  it("increases at the selected interval and continues the calendar through the chosen end date", () => {
+    const result = getSchedule(
+      calculateSchedule(dateIncreaseInput()),
+    );
+
+    expect(result.days.map(({ date, doses, phase }) => [
+      date,
+      doses.breakfast,
+      doses.lunch,
+      doses.dinner,
+      phase,
+    ])).toEqual([
+      ["2026-01-01", 1, 0, 1, "start"],
+      ["2026-01-02", 1, 0, 1, "hold"],
+      ["2026-01-03", 1, 0, 2, "increase"],
+      ["2026-01-04", 1, 0, 2, "hold"],
+      ["2026-01-05", 2, 0, 2, "increase"],
+      ["2026-01-06", 2, 0, 2, "hold"],
     ]);
-    expect(result.days[0].isStartDay).toBe(true);
-    expect(result.days.at(-1)?.isTargetDay).toBe(true);
+    expect(result.endDate).toBe("2026-01-06");
+    expect(result.days.at(-1)?.isEndDay).toBe(true);
+    expect(result.peakDate).toBeUndefined();
   });
 
-  it("supports a decrease that arrives at zero exactly", () => {
-    const result = getSchedule(calculateSchedule(fixedInput({
-      direction: "decrease",
-      startQuantity: 1,
-      dailyChange: 0.5,
-      endQuantity: 0,
-    })));
-    expect(result.days.map((day) => day.quantity)).toEqual([1, 0.5, 0]);
+  it("rotates each pill increment through active meals from the selected start meal", () => {
+    const result = getSchedule(calculateSchedule(increaseInput()));
+
+    expect(
+      result.days.map(({ date, doses, totalQuantity }) => [
+        date,
+        doses.breakfast,
+        doses.lunch,
+        doses.dinner,
+        totalQuantity,
+      ]),
+    ).toEqual([
+      ["2026-01-01", 1, 0, 1, 2],
+      ["2026-01-02", 1, 0, 2, 3],
+      ["2026-01-03", 2, 0, 2, 4],
+    ]);
+    expect(result.days.at(-1)?.isPeakDay).toBe(true);
+    expect(result.days.at(-1)?.isEndDay).toBe(true);
   });
 
-  it("rejects a decrease that would pass below zero before reaching zero", () => {
-    const result = calculateSchedule(fixedInput({
-      direction: "decrease",
-      startQuantity: 1,
-      dailyChange: 0.75,
-      endQuantity: 0,
-      quantityIncrement: 0.25,
-    }));
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.map((error) => error.code)).toContain("would-cross-below-zero");
+  it("holds the starting dose for the configured interval between increases", () => {
+    const result = getSchedule(
+      calculateSchedule(
+        increaseInput({
+          increase: {
+            everyDays: 2,
+            amount: 1,
+            targetTotal: 3,
+            startMeal: "dinner",
+          },
+        }),
+      ),
+    );
+
+    expect(result.days.map(({ date, totalQuantity }) => [date, totalQuantity])).toEqual([
+      ["2026-01-01", 2],
+      ["2026-01-02", 2],
+      ["2026-01-03", 3],
+    ]);
   });
 
-  it("supports a one-day schedule when both endpoint quantities match", () => {
-    const result = getSchedule(calculateSchedule(fixedInput({
-      startQuantity: 1,
-      endQuantity: 1,
-    })));
-    expect(result.days).toHaveLength(1);
-    expect(result.days[0].isTargetDay).toBe(true);
-  });
+  it("distributes multi-pill changes one increment at a time in meal order", () => {
+    const result = getSchedule(
+      calculateSchedule(
+        increaseInput({
+          increase: {
+            everyDays: 1,
+            amount: 2,
+            targetTotal: 4,
+            startMeal: "dinner",
+          },
+        }),
+      ),
+    );
 
-  it("rejects a fixed-step schedule whose endpoint is not exactly reachable", () => {
-    const result = calculateSchedule(fixedInput({ endQuantity: 1.75 }));
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.map((error) => error.code)).toContain("quantity-not-aligned");
-
-    const unreachable = calculateSchedule(fixedInput({ dailyChange: 1, endQuantity: 2.5 }));
-    expect(unreachable.ok).toBe(false);
-    if (!unreachable.ok) expect(unreachable.errors.map((error) => error.code)).toContain("unreachable-end-quantity");
+    expect(result.days.at(-1)?.doses).toEqual({
+      breakfast: 2,
+      lunch: 0,
+      dinner: 2,
+    });
   });
 });
 
-describe("calculateSchedule target date", () => {
-  it("creates an exact linear progression including both endpoints and leap day", () => {
-    const result = getSchedule(calculateSchedule(targetInput()));
-    expect(result.days.map(({ date, quantity }) => [date, quantity])).toEqual([
-      ["2024-02-28", 1],
-      ["2024-02-29", 1.5],
-      ["2024-03-01", 2],
+describe("calculateSchedule decrease phase", () => {
+  it("decreases in meal order, skips zero meals, and includes every calendar date", () => {
+    const input = decreaseInput({
+      startingDoses: startingDoses({ lunch: 1 }),
+    });
+    const result = getSchedule(calculateSchedule(input));
+
+    expect(
+      result.days.map(({ date, doses }) => [
+        date,
+        doses.breakfast,
+        doses.lunch,
+        doses.dinner,
+      ]),
+    ).toEqual([
+      ["2026-01-01", 1, 1, 1],
+      ["2026-01-02", 1, 1, 1],
+      ["2026-01-03", 0, 1, 1],
+      ["2026-01-04", 0, 1, 1],
+      ["2026-01-05", 0, 0, 1],
+      ["2026-01-06", 0, 0, 1],
+      ["2026-01-07", 0, 0, 0],
+    ]);
+    expect(result.days.at(-1)?.isEndDay).toBe(true);
+  });
+
+  it("keeps twice-daily schedules at breakfast and dinner only", () => {
+    const input = decreaseInput({
+      dosesPerDay: 2,
+      startingDoses: { breakfast: 1, lunch: 0, dinner: 1 },
+      decrease: {
+        everyDays: 1,
+        amount: 1,
+        targetTotal: 1,
+        startMeal: "dinner",
+      },
+    });
+    const result = getSchedule(calculateSchedule(input));
+
+    expect(result.days.map(({ doses }) => doses)).toEqual([
+      { breakfast: 1, lunch: 0, dinner: 1 },
+      { breakfast: 1, lunch: 0, dinner: 0 },
     ]);
   });
 
-  it("supports a target date one day after the start", () => {
-    const result = getSchedule(calculateSchedule(targetInput({
-      startDate: "2026-01-01",
-      targetDate: "2026-01-02",
-      startQuantity: 1.25,
-      targetQuantity: 1.5,
-      quantityIncrement: 0.25,
-    })));
-    expect(result.days.map((day) => day.quantity)).toEqual([1.25, 1.5]);
+  it("applies multi-pill decreases in meal order without going below zero", () => {
+    const result = getSchedule(
+      calculateSchedule(
+        decreaseInput({
+          startingDoses: {
+            breakfast: 2,
+            lunch: 2,
+            dinner: 2,
+          },
+          decrease: {
+            everyDays: 1,
+            amount: 2,
+            targetTotal: 4,
+            startMeal: "breakfast",
+          },
+        }),
+      ),
+    );
+
+    expect(result.days.at(-1)?.doses).toEqual({
+      breakfast: 1,
+      lunch: 1,
+      dinner: 2,
+    });
+  });
+});
+
+describe("calculateSchedule increase, hold, and decrease", () => {
+  it("supports the two-meal increase, hold, and step-down example", () => {
+    const result = getSchedule(
+      calculateSchedule(
+        combinedInput({
+          dosesPerDay: 2,
+          increase: {
+            everyDays: 1,
+            amount: 1,
+            targetTotal: 10,
+            startMeal: "dinner",
+          },
+          decrease: {
+            everyDays: 2,
+            amount: 1,
+            targetTotal: 8,
+            startMeal: "breakfast",
+          },
+        }),
+      ),
+    );
+    const peakDay = result.days.find((day) => day.isPeakDay);
+
+    expect(peakDay).toMatchObject({
+      date: "2026-01-09",
+      totalQuantity: 10,
+      doses: { breakfast: 5, lunch: 0, dinner: 5 },
+    });
+    expect(
+      result.days
+        .filter((day) => day.phase === "decrease")
+        .map(({ date, doses }) => [date, doses.breakfast, doses.dinner]),
+    ).toEqual([
+      ["2026-01-11", 4, 5],
+      ["2026-01-13", 4, 4],
+    ]);
   });
 
-  it("supports an exact decreasing progression", () => {
-    const result = getSchedule(calculateSchedule(targetInput({
-      direction: "decrease",
-      startQuantity: 2,
-      targetQuantity: 1,
-    })));
-    expect(result.days.map((day) => day.quantity)).toEqual([2, 1.5, 1]);
-  });
+  it("reaches the increase target, holds it for the requested days, then decreases", () => {
+    const result = getSchedule(calculateSchedule(combinedInput()));
+    const peakDay = result.days.find((day) => day.isPeakDay);
 
-  it("allows equal endpoints while requiring a later target date", () => {
-    const result = getSchedule(calculateSchedule(targetInput({ targetQuantity: 1 })));
-    expect(result.days.map((day) => day.quantity)).toEqual([1, 1, 1]);
-    expect(result.days.every((day) => day.isStartDay === (day.date === "2024-02-28"))).toBe(true);
-
-    const invalid = calculateSchedule(targetInput({ targetDate: "2024-02-27" }));
-    expect(invalid.ok).toBe(false);
-    if (!invalid.ok) expect(invalid.errors.map((error) => error.code)).toContain("target-date-not-after-start");
-  });
-
-  it("rejects direction contradictions and target progressions that need rounding", () => {
-    const wrongDirection = calculateSchedule(targetInput({ targetQuantity: 0.5 }));
-    expect(wrongDirection.ok).toBe(false);
-    if (!wrongDirection.ok) expect(wrongDirection.errors.map((error) => error.code)).toContain("direction-mismatch");
-
-    const inexact = calculateSchedule(targetInput({ targetQuantity: 1.5 }));
-    expect(inexact.ok).toBe(false);
-    if (!inexact.ok) expect(inexact.errors.map((error) => error.code)).toContain("inexact-progression");
+    expect(peakDay).toMatchObject({
+      date: "2026-01-04",
+      totalQuantity: 5,
+      doses: { breakfast: 2, lunch: 1, dinner: 2 },
+    });
+    expect(result.days.slice(3, 5).map((day) => day.totalQuantity)).toEqual([5, 5]);
+    expect(result.days.slice(5).map(({ date, doses }) => [
+      date,
+      doses.breakfast,
+      doses.lunch,
+      doses.dinner,
+    ])).toEqual([
+      ["2026-01-06", 1, 1, 2],
+      ["2026-01-07", 1, 1, 2],
+      ["2026-01-08", 1, 0, 2],
+      ["2026-01-09", 1, 0, 2],
+      ["2026-01-10", 1, 0, 1],
+      ["2026-01-11", 1, 0, 1],
+      ["2026-01-12", 0, 0, 1],
+    ]);
+    expect(result.endDate).toBe("2026-01-12");
+    expect(result.endQuantity).toBe(1);
+    expect(result.days.at(-1)?.isEndDay).toBe(true);
   });
 });
 
 describe("schedule validation safeguards", () => {
-  it("rejects quantities and daily changes not aligned to the permitted increment", () => {
-    const result = calculateSchedule(fixedInput({
-      startQuantity: 1.25,
-      dailyChange: 0.25,
-      quantityIncrement: 0.5,
-      endQuantity: 2,
-    }));
+  it("rejects doses and phase amounts not aligned to the pill increment", () => {
+    const result = calculateSchedule(
+      increaseInput({
+        startingDoses: startingDoses({ breakfast: 1.25 }),
+        quantityIncrement: 0.5,
+        increase: {
+          everyDays: 1,
+          amount: 0.3,
+          targetTotal: 4,
+          startMeal: "dinner",
+        },
+      }),
+    );
+
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.errors.map((error) => error.field)).toContain("startQuantity");
-      expect(result.errors.map((error) => error.field)).toContain("dailyChange");
+      expect(result.errors.map((error) => error.field)).toContain(
+        "startingDoseBreakfast",
+      );
+      expect(result.errors.map((error) => error.field)).toContain(
+        "increaseAmount",
+      );
     }
   });
 
-  it("rejects an unaligned target quantity and non-positive daily changes", () => {
-    const unalignedTarget = calculateSchedule(targetInput({ targetQuantity: 1.25 }));
-    const zeroChange = calculateSchedule(fixedInput({ dailyChange: 0 }));
-    const negativeChange = calculateSchedule(fixedInput({ dailyChange: -0.5 }));
+  it("rejects unreachable phase targets rather than applying a final adjustment", () => {
+    const result = calculateSchedule(
+      increaseInput({
+        increase: {
+          everyDays: 1,
+          amount: 2,
+          targetTotal: 5,
+          startMeal: "dinner",
+        },
+      }),
+    );
 
-    expect(unalignedTarget.ok).toBe(false);
-    expect(zeroChange.ok).toBe(false);
-    expect(negativeChange.ok).toBe(false);
-    if (!unalignedTarget.ok) {
-      expect(unalignedTarget.errors.map((error) => error.field)).toContain("targetQuantity");
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.map((error) => error.code)).toContain(
+        "unreachable-target",
+      );
     }
-    if (!zeroChange.ok) expect(zeroChange.errors.map((error) => error.code)).toContain("invalid-daily-change");
-    if (!negativeChange.ok) expect(negativeChange.errors.map((error) => error.code)).toContain("invalid-daily-change");
   });
 
-  it("requires clinician approval before generating any schedule", () => {
-    const result = calculateSchedule(fixedInput({ clinicianApproved: false }));
+  it("requires a phase start meal that is active for the selected frequency", () => {
+    const result = calculateSchedule(
+      increaseInput({
+        dosesPerDay: 2,
+        increase: {
+          everyDays: 1,
+          amount: 1,
+          targetTotal: 4,
+          startMeal: "lunch",
+        },
+      }),
+    );
+
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.map((error) => error.code)).toContain("approval-required");
+    if (!result.ok) {
+      expect(result.errors.map((error) => error.code)).toContain(
+        "invalid-start-meal",
+      );
+    }
   });
 
-  it("enforces configurable schedule length", () => {
-    const result = calculateSchedule(fixedInput({ endQuantity: 3 }), { maxScheduleDays: 3 });
+  it("rejects invalid dates, decreases below zero, and schedules over the day limit", () => {
+    const invalidDate = calculateSchedule(
+      decreaseInput({ startDate: "2026-02-30" }),
+    );
+    const belowZero = calculateSchedule(
+      decreaseInput({
+        decrease: {
+          everyDays: 1,
+          amount: 1,
+          targetTotal: -1,
+          startMeal: "breakfast",
+        },
+      }),
+    );
+    const tooLong = calculateSchedule(
+      increaseInput({
+        increase: {
+          everyDays: 2,
+          amount: 1,
+          targetTotal: 4,
+          startMeal: "dinner",
+        },
+      }),
+      { maxScheduleDays: 2 },
+    );
+
+    expect(invalidDate.ok).toBe(false);
+    expect(belowZero.ok).toBe(false);
+    expect(tooLong.ok).toBe(false);
+    if (!tooLong.ok) {
+      expect(tooLong.errors.map((error) => error.code)).toContain(
+        "schedule-too-long",
+      );
+    }
+  });
+
+  it("rejects schedules that extend beyond the supported calendar range", () => {
+    const result = calculateSchedule(
+      increaseInput({
+        startDate: "9999-12-31",
+        startingDoses: { breakfast: 0, lunch: 0, dinner: 0 },
+        increase: {
+          everyDays: 1,
+          amount: 1,
+          targetTotal: 1,
+          startMeal: "breakfast",
+        },
+      }),
+    );
+
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.map((error) => error.code)).toContain("schedule-too-long");
+    if (!result.ok) {
+      expect(result.errors.map((error) => error.code)).toContain(
+        "date-range-overflow",
+      );
+    }
   });
 
-  it("reports invalid schedule-length limits without throwing", () => {
-    const result = calculateSchedule(fixedInput(), { maxScheduleDays: 1.5 });
+  it("reports starting and date-ended totals that exceed finite numeric range", () => {
+    const invalidStartingTotal = calculateSchedule(
+      dateIncreaseInput({
+        quantityIncrement: 1e308,
+        startingDoses: {
+          breakfast: 1e308,
+          lunch: 1e308,
+          dinner: 0,
+        },
+      }),
+    );
+    const invalidDateIncreaseTotal = calculateSchedule(
+      dateIncreaseInput({
+        quantityIncrement: 1e308,
+        startingDoses: {
+          breakfast: 1e308,
+          lunch: 0,
+          dinner: 0,
+        },
+        increase: {
+          everyDays: 1,
+          amount: 1e308,
+          startMeal: "breakfast",
+        },
+        increaseEndDate: "2026-01-02",
+      }),
+    );
+
+    expect(invalidStartingTotal.ok).toBe(false);
+    expect(invalidDateIncreaseTotal.ok).toBe(false);
+    if (!invalidStartingTotal.ok) {
+      expect(invalidStartingTotal.errors.map((error) => error.code)).toContain(
+        "daily-total-not-representable",
+      );
+    }
+    if (!invalidDateIncreaseTotal.ok) {
+      expect(invalidDateIncreaseTotal.errors.map((error) => error.code)).toContain(
+        "daily-total-not-representable",
+      );
+    }
+  });
+
+  it("rejects a combined plan with no hold days", () => {
+    const result = calculateSchedule(combinedInput({ holdDays: 0 }));
+
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.map((error) => error.code)).toContain("invalid-limit");
+    if (!result.ok) {
+      expect(result.errors.map((error) => error.code)).toContain(
+        "invalid-hold-days",
+      );
+    }
   });
 
-  it("rejects schedules that would leave the supported ISO calendar-date range", () => {
-    const result = calculateSchedule(fixedInput({
-      startDate: "9999-12-31",
-      startQuantity: 0,
-      endQuantity: 0.5,
-    }));
+  it("rejects an increase end date that occurs before the first increase", () => {
+    const result = calculateSchedule(
+      dateIncreaseInput({ increaseEndDate: "2026-01-02" }),
+    );
+
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.map((error) => error.code)).toContain("date-range-overflow");
+    if (!result.ok) {
+      expect(result.errors.map((error) => error.code)).toContain(
+        "date-before-first-increase",
+      );
+    }
   });
 
-  it("rejects invalid dates, negative quantities, and direction mismatches", () => {
-    const badDate = calculateSchedule(fixedInput({ startDate: "2026-02-30" }));
-    const negative = calculateSchedule(fixedInput({ startQuantity: -0.5 }));
-    const backwards = calculateSchedule(fixedInput({ endQuantity: 0.5 }));
+  it("rejects invalid maximum schedule lengths", () => {
+    const result = calculateSchedule(increaseInput(), {
+      maxScheduleDays: 1.5,
+    });
 
-    expect(badDate.ok).toBe(false);
-    expect(negative.ok).toBe(false);
-    expect(backwards.ok).toBe(false);
-    if (!backwards.ok) expect(backwards.errors.map((error) => error.code)).toContain("direction-mismatch");
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.map((error) => error.code)).toContain(
+        "invalid-limit",
+      );
+    }
   });
 });

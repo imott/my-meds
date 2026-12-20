@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import App from "../src/App";
 
 describe("application entry point", () => {
-  it("renders the schedule setup instead of a blank page", () => {
+  it("renders clinician-facing medication calendar setup instead of a blank page", () => {
     const markup = renderToStaticMarkup(<App />);
 
-    expect(markup).toContain("Enter clinician-approved schedule parameters");
-    expect(markup).toContain("Important medication safety information");
-    expect(markup).toContain("Generate schedule");
+    expect(markup).toContain("Create a medication calendar");
+    expect(markup).toContain("For prescribing clinicians");
+    expect(markup).toContain("Generate calendar");
   });
 });

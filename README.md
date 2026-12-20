@@ -1,19 +1,19 @@
-# Medication Schedule Calculator
+# Medication Schedule Calendar
 
-A browser-based project for presenting dated schedules from parameters
-prescribed or explicitly approved by a doctor or pharmacist. This is a
-calculation and presentation tool, not a prescribing tool.
+A browser-based clinician tool for turning a clinician-defined medication
+dose plan into a dated calendar. It does not recommend doses or prescribe a
+medication regimen.
 
 ## Current status
 
-The browser app supports clinician-approved fixed-daily-change and
-target-date schedules. It validates inputs before generating a schedule and
-shows results as a summary, calendar, and chronological list.
-
-Target-date mode uses exact linear interpolation in permitted-increment units:
-the quantity difference in units must divide evenly by the number of calendar
-days. The engine never rounds or adjusts an endpoint when this condition is not
-met. This mathematical distribution is not a clinical recommendation.
+The browser app supports clinician-entered increase-through-date,
+increase-to-target, decrease-to-target, and increase/hold/decrease plans.
+Starting doses are set separately for each active meal: once daily uses a
+selected meal, twice daily uses breakfast and dinner, and three times daily
+uses breakfast, lunch, and dinner. Each pill increment rotates through active
+meals from the clinician's selected starting meal; decreases skip meals
+already at zero. The generated calendar lists only meals with a positive dose
+and also provides a printable chronological list.
 
 ## Local development
 
@@ -39,8 +39,8 @@ npm run build
 npm run preview
 ```
 
-The test suite covers date-only arithmetic, validation, both schedule
-calculation modes, and schedule presentation.
+The test suite covers date-only arithmetic, phase scheduling, meal rotation,
+validation, adapters, and schedule presentation.
 
 ## GitHub Pages
 
@@ -58,7 +58,10 @@ After merging changes into `main`, check the **Actions** tab for a successful
 ## Safety and privacy
 
 Schedule parameters must be prescribed or explicitly approved by a doctor or
-pharmacist. Software tests can verify that the implementation follows its
-specification; they do not establish that the specification is clinically
-appropriate. The project is intended to run in the browser without a backend,
-account, analytics, or external API.
+pharmacist. The clinician must review every generated dose, meal, date, and
+phase transition before sharing a calendar with a patient. Software tests can
+verify that the implementation follows its specification; they do not
+establish that a medication plan is clinically appropriate. The project is
+public and does not authenticate users; it is intended for clinician use, not
+patient self-service. Do not enter patient-identifying information. It runs in
+the browser without a backend, account, analytics, or external API.
