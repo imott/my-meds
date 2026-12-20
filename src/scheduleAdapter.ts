@@ -1,4 +1,5 @@
 import { getActiveMeals } from "./domain/mealUtils";
+import { getCommonIncrement } from "./domain/quantityMath";
 import type {
   Meal,
   MealDoses,
@@ -64,12 +65,27 @@ export function toScheduleInput(values: ScheduleSetupValues): ScheduleInput {
   const decrease = values.decreaseEnabled
     ? toPhaseInput(values, "decrease")
     : undefined;
+  const quantities = [
+    ...meals.map((meal) => parseQuantity(values.startingDoses[meal])),
+    ...(increase
+      ? [
+          increase.amount,
+          ...(increase.endpoint === "target" ? [increase.targetTotal] : []),
+        ]
+      : []),
+    ...(decrease
+      ? [
+          decrease.amount,
+          ...(decrease.endpoint === "target" ? [decrease.targetTotal] : []),
+        ]
+      : []),
+  ].filter(Number.isFinite);
 
   return {
     startDate: values.startDate,
     meals,
     startingDoses: toStartingDoses(values, meals),
-    quantityIncrement: parseQuantity(values.quantityIncrement),
+    quantityIncrement: getCommonIncrement(quantities) ?? 1,
     ...(increase ? { increase } : {}),
     ...(decrease ? { decrease } : {}),
     ...(increase && decrease
@@ -139,6 +155,7 @@ export function toSchedulePresentation(
     isStartDay: day.isStartDay,
     isPeakDay: day.isPeakDay,
     isEndDay: day.isEndDay,
+    isHoldDay: Boolean(input.increase && input.decrease) && day.phase === "hold",
   }));
   const planLabel = getPlanLabel(input.increase, input.decrease, input.holdDays);
 
@@ -147,7 +164,6 @@ export function toSchedulePresentation(
     startDate: result.startDate,
     endDate: result.endDate,
     meals: activeMeals,
-    quantityIncrement: formatQuantity(input.quantityIncrement),
     startQuantity: formatQuantity(result.startQuantity),
     endQuantity: formatQuantity(result.endQuantity),
     startingDoses: toMealList(result.startingDoses, activeMeals),

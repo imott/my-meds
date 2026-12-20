@@ -83,11 +83,6 @@ export function ScheduleCalendar({ days }: ScheduleCalendarProps) {
 
                           const dayNumber = Number(cell.date.slice(-2));
                           const day = cell.scheduledDay;
-                          const marks = [
-                            day?.isStartDay ? "Start" : "",
-                            day?.isPeakDay ? "Increase target" : "",
-                            day?.isEndDay ? "End" : "",
-                          ].filter(Boolean);
                           const doseLabels = day?.doses.map(formatDose) ?? [];
                           const accessibleDoses =
                             doseLabels.length > 0
@@ -98,16 +93,14 @@ export function ScheduleCalendar({ days }: ScheduleCalendarProps) {
                             <td
                               className={[
                                 "schedule-calendar-day",
-                                day?.isStartDay ? "is-start-day" : "",
-                                day?.isPeakDay ? "is-peak-day" : "",
-                                day?.isEndDay ? "is-end-day" : "",
+                                day?.isHoldDay ? "is-hold-day" : "",
                               ]
                                 .filter(Boolean)
                                 .join(" ")}
                               key={cell.date}
                               aria-label={
                                 day
-                                  ? `${format(parseISO(cell.date), "PPP")}: ${accessibleDoses}${marks.length ? `, ${marks.join(", ")}` : ""}`
+                                  ? `${format(parseISO(cell.date), "PPP")}: ${accessibleDoses}`
                                   : undefined
                               }
                             >
@@ -117,17 +110,18 @@ export function ScheduleCalendar({ days }: ScheduleCalendarProps) {
                                   {day.doses.length > 0 ? (
                                     <ul className="schedule-calendar-dose-list">
                                       {day.doses.map((dose) => (
-                                        <li key={dose.meal}>{formatDose(dose)}</li>
+                                        <li key={dose.meal}>
+                                          {day.isHoldDay ? (
+                                            <strong>{formatDose(dose)}</strong>
+                                          ) : (
+                                            formatDose(dose)
+                                          )}
+                                        </li>
                                       ))}
                                     </ul>
                                   ) : (
                                     <span className="schedule-calendar-no-dose">
                                       No doses
-                                    </span>
-                                  )}
-                                  {marks.length > 0 && (
-                                    <span className="schedule-day-marker">
-                                      {marks.join(" · ")}
                                     </span>
                                   )}
                                 </>

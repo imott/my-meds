@@ -108,10 +108,6 @@ export function ScheduleSummary({ schedule }: ScheduleSummaryProps) {
             </time>
           </dd>
         </div>
-        <div>
-          <dt>Dose step size</dt>
-          <dd>{formatPillCount(schedule.quantityIncrement)}</dd>
-        </div>
       </dl>
       <p className="schedule-help-text">
         Changes rotate through the selected meals from the selected starting

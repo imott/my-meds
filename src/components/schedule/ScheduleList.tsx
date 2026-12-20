@@ -6,16 +6,6 @@ interface ScheduleListProps {
   days: ScheduleDayPresentation[];
 }
 
-function getMilestones(day: ScheduleDayPresentation): string {
-  return [
-    day.isStartDay ? "Start" : "",
-    day.isPeakDay ? "Increase target" : "",
-    day.isEndDay ? "End" : "",
-  ]
-    .filter(Boolean)
-    .join(", ") || "—";
-}
-
 export function ScheduleList({ days }: ScheduleListProps) {
   return (
     <section
@@ -33,16 +23,13 @@ export function ScheduleList({ days }: ScheduleListProps) {
               <th scope="col">Date</th>
               <th scope="col">Doses by meal</th>
               <th scope="col">Daily total</th>
-              <th scope="col">Milestone</th>
             </tr>
           </thead>
           <tbody>
             {days.map((day) => (
               <tr
                 className={[
-                  day.isStartDay ? "is-start-day" : "",
-                  day.isPeakDay ? "is-peak-day" : "",
-                  day.isEndDay ? "is-end-day" : "",
+                  day.isHoldDay ? "is-hold-day" : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -50,12 +37,27 @@ export function ScheduleList({ days }: ScheduleListProps) {
               >
                 <th scope="row">
                   <time dateTime={day.date}>
-                    {format(parseISO(day.date), "PPP")}
+                    {day.isHoldDay ? (
+                      <strong>{format(parseISO(day.date), "PPP")}</strong>
+                    ) : (
+                      format(parseISO(day.date), "PPP")
+                    )}
                   </time>
                 </th>
-                <td>{formatDoses(day.doses)}</td>
-                <td>{formatPillCount(day.totalQuantity)}</td>
-                <td>{getMilestones(day)}</td>
+                <td>
+                  {day.isHoldDay ? (
+                    <strong>{formatDoses(day.doses)}</strong>
+                  ) : (
+                    formatDoses(day.doses)
+                  )}
+                </td>
+                <td>
+                  {day.isHoldDay ? (
+                    <strong>{formatPillCount(day.totalQuantity)}</strong>
+                  ) : (
+                    formatPillCount(day.totalQuantity)
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
