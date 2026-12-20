@@ -1,3 +1,4 @@
+import { addDays, format, isValid, parseISO } from "date-fns";
 import { useState, type FormEvent } from "react";
 import { getActiveMeals, isMeal, mealLabels, mealOrder } from "../../domain/mealUtils";
 import type { Meal, ScheduleValidationError } from "../../domain/scheduleTypes";
@@ -11,31 +12,43 @@ interface ScheduleSetupFormProps {
   onSubmit: (values: ScheduleSetupValues) => void;
 }
 
-const emptyValues: ScheduleSetupValues = {
-  startDate: "",
-  meals: ["breakfast", "dinner"],
-  startingDoses: {
-    breakfast: "0",
-    lunch: "0",
-    dinner: "0",
-  },
-  quantityIncrement: "0",
-  increaseEnabled: true,
-  increaseEndpoint: "target",
-  increaseEveryDays: "0",
-  increaseAmount: "1",
-  increaseTargetTotal: "0",
-  increaseEndDate: "",
-  increaseStartMeal: "breakfast",
-  decreaseEnabled: false,
-  decreaseEndpoint: "target",
-  decreaseEveryDays: "0",
-  decreaseAmount: "1",
-  decreaseTargetTotal: "0",
-  decreaseEndDate: "",
-  decreaseStartMeal: "breakfast",
-  holdDays: "0",
-};
+function createDefaultValues(): ScheduleSetupValues {
+  const today = new Date();
+  const defaultEndDate = getSuggestedEndDate(
+    format(today, "yyyy-MM-dd"),
+  );
+  return {
+    startDate: format(today, "yyyy-MM-dd"),
+    meals: ["breakfast", "dinner"],
+    startingDoses: {
+      breakfast: "0",
+      lunch: "0",
+      dinner: "0",
+    },
+    quantityIncrement: "0",
+    increaseEnabled: true,
+    increaseEndpoint: "target",
+    increaseEveryDays: "1",
+    increaseAmount: "1",
+    increaseTargetTotal: "0",
+    increaseEndDate: defaultEndDate,
+    increaseStartMeal: "breakfast",
+    decreaseEnabled: false,
+    decreaseEndpoint: "target",
+    decreaseEveryDays: "1",
+    decreaseAmount: "1",
+    decreaseTargetTotal: "0",
+    decreaseEndDate: defaultEndDate,
+    decreaseStartMeal: "breakfast",
+    holdDays: "0",
+  };
+}
+
+function getSuggestedEndDate(startDate: string): string {
+  const parsedStart = parseISO(startDate);
+  const baseDate = isValid(parsedStart) ? parsedStart : new Date();
+  return format(addDays(baseDate, 7), "yyyy-MM-dd");
+}
 
 type PhaseName = "increase" | "decrease";
 
@@ -44,16 +57,19 @@ export function ScheduleSetupForm({
   errors = [],
   onSubmit,
 }: ScheduleSetupFormProps) {
-  const [values, setValues] = useState<ScheduleSetupValues>({
-    ...emptyValues,
-    ...initialValues,
-    meals: initialValues?.meals
-      ? [...initialValues.meals]
-      : [...emptyValues.meals],
-    startingDoses: {
-      ...emptyValues.startingDoses,
-      ...initialValues?.startingDoses,
-    },
+  const [values, setValues] = useState<ScheduleSetupValues>(() => {
+    const defaults = createDefaultValues();
+    return {
+      ...defaults,
+      ...initialValues,
+      meals: initialValues?.meals
+        ? [...initialValues.meals]
+        : [...defaults.meals],
+      startingDoses: {
+        ...defaults.startingDoses,
+        ...initialValues?.startingDoses,
+      },
+    };
   });
 
   function update<K extends keyof ScheduleSetupValues>(
@@ -61,6 +77,24 @@ export function ScheduleSetupForm({
     value: ScheduleSetupValues[K],
   ) {
     setValues((current) => ({ ...current, [key]: value }));
+  }
+
+  function updateStartDate(startDate: string) {
+    setValues((current) => {
+      const suggestedDate = getSuggestedEndDate(startDate);
+      return {
+        ...current,
+        startDate,
+        increaseEndDate:
+          current.increaseEndDate <= startDate
+            ? suggestedDate
+            : current.increaseEndDate,
+        decreaseEndDate:
+          current.decreaseEndDate <= startDate
+            ? suggestedDate
+            : current.decreaseEndDate,
+      };
+    });
   }
 
   function updateMeals(meal: Meal, checked: boolean) {
@@ -165,26 +199,28 @@ export function ScheduleSetupForm({
 
           <fieldset className="schedule-choice-group">
             <legend>{title} ends</legend>
-            <label className="schedule-choice">
-              <input
-                type="radio"
-                name={`${phase}Endpoint`}
-                value="target"
-                checked={endpoint === "target"}
-                onChange={() => update(`${phase}Endpoint`, "target")}
-              />
-              <span>At a daily total</span>
-            </label>
-            <label className="schedule-choice">
-              <input
-                type="radio"
-                name={`${phase}Endpoint`}
-                value="date"
-                checked={endpoint === "date"}
-                onChange={() => update(`${phase}Endpoint`, "date")}
-              />
-              <span>On a date</span>
-            </label>
+            <div className="schedule-choice-options">
+              <label className="schedule-choice">
+                <input
+                  type="radio"
+                  name={`${phase}Endpoint`}
+                  value="target"
+                  checked={endpoint === "target"}
+                  onChange={() => update(`${phase}Endpoint`, "target")}
+                />
+                <span>At a daily total</span>
+              </label>
+              <label className="schedule-choice">
+                <input
+                  type="radio"
+                  name={`${phase}Endpoint`}
+                  value="date"
+                  checked={endpoint === "date"}
+                  onChange={() => update(`${phase}Endpoint`, "date")}
+                />
+                <span>On a date</span>
+              </label>
+            </div>
           </fieldset>
 
           {endpoint === "target" ? (
@@ -318,7 +354,7 @@ export function ScheduleSetupForm({
                   value={values.startDate}
                   aria-invalid={errorsFor("startDate").length > 0}
                   aria-describedby={describedBy("startDate")}
-                  onChange={(event) => update("startDate", event.currentTarget.value)}
+                  onChange={(event) => updateStartDate(event.currentTarget.value)}
                 />
                 <FieldErrors
                   field="startDate"
@@ -329,28 +365,30 @@ export function ScheduleSetupForm({
 
               <fieldset className="schedule-choice-group">
                 <legend>Schedule phases (select one or both)</legend>
-                <label className="schedule-choice">
-                  <input
-                    type="checkbox"
-                    name="increaseEnabled"
-                    checked={values.increaseEnabled}
-                    onChange={(event) =>
-                      update("increaseEnabled", event.currentTarget.checked)
-                    }
-                  />
-                  <span>Increase</span>
-                </label>
-                <label className="schedule-choice">
-                  <input
-                    type="checkbox"
-                    name="decreaseEnabled"
-                    checked={values.decreaseEnabled}
-                    onChange={(event) =>
-                      update("decreaseEnabled", event.currentTarget.checked)
-                    }
-                  />
-                  <span>Decrease</span>
-                </label>
+                <div className="schedule-choice-options">
+                  <label className="schedule-choice">
+                    <input
+                      type="checkbox"
+                      name="increaseEnabled"
+                      checked={values.increaseEnabled}
+                      onChange={(event) =>
+                        update("increaseEnabled", event.currentTarget.checked)
+                      }
+                    />
+                    <span>Increase</span>
+                  </label>
+                  <label className="schedule-choice">
+                    <input
+                      type="checkbox"
+                      name="decreaseEnabled"
+                      checked={values.decreaseEnabled}
+                      onChange={(event) =>
+                        update("decreaseEnabled", event.currentTarget.checked)
+                      }
+                    />
+                    <span>Decrease</span>
+                  </label>
+                </div>
                 <FieldErrors
                   field="phases"
                   errors={errorsFor("phases")}

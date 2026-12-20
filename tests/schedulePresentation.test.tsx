@@ -1,3 +1,4 @@
+import { addDays, format, parseISO } from "date-fns";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { SafetyNotice } from "../src/components/schedule/SafetyNotice";
@@ -133,7 +134,7 @@ describe("medication schedule presentation", () => {
     expect(markup).not.toContain("schedule-startingDoseLunch");
     expect(markup).toContain('value="0"');
     expect(markup).toMatch(/name="startingDoseBreakfast"[^>]*value="0"/);
-    expect(markup).toMatch(/name="increaseEveryDays"[^>]*value="0"/);
+    expect(markup).toMatch(/name="increaseEveryDays"[^>]*value="1"/);
     expect(markup).toMatch(/name="increaseAmount"[^>]*value="1"/);
     expect(markup).toContain("Generate calendar");
   });
@@ -151,6 +152,48 @@ describe("medication schedule presentation", () => {
     expect(markup).toContain("Lunch");
     expect(markup).toContain("Dinner");
     expect(markup).not.toContain("Twice daily (breakfast and dinner)");
+  });
+
+  it("defaults the start date to today and all required number inputs", () => {
+    const markup = renderToStaticMarkup(
+      <ScheduleSetupForm initialValues={{ decreaseEnabled: true }} onSubmit={vi.fn()} />,
+    );
+
+    expect(markup).toMatch(
+      new RegExp(`name="startDate" value="${format(new Date(), "yyyy-MM-dd")}"`),
+    );
+    expect(markup).toMatch(/name="startingDoseBreakfast"[^>]*value="0"/);
+    expect(markup).toMatch(/name="quantityIncrement"[^>]*value="0"/);
+    expect(markup).toMatch(/name="increaseEveryDays"[^>]*value="1"/);
+    expect(markup).toMatch(/name="decreaseEveryDays"[^>]*value="1"/);
+    expect(markup).toMatch(/name="increaseAmount"[^>]*value="1"/);
+    expect(markup).toMatch(/name="decreaseAmount"[^>]*value="1"/);
+    expect(markup).toMatch(/name="increaseTargetTotal"[^>]*value="0"/);
+    expect(markup).toMatch(/name="decreaseTargetTotal"[^>]*value="0"/);
+    expect(markup).toMatch(/name="holdDays"[^>]*value="0"/);
+  });
+
+  it("pre-fills conditional end dates with a future date", () => {
+    const markup = renderToStaticMarkup(
+      <ScheduleSetupForm
+        initialValues={{
+          increaseEndpoint: "date",
+          decreaseEnabled: true,
+          decreaseEndpoint: "date",
+        }}
+        onSubmit={vi.fn()}
+      />,
+    );
+    const startDate = markup.match(/name="startDate" value="([^"]+)"/)?.[1];
+    expect(startDate).toBe(format(new Date(), "yyyy-MM-dd"));
+    const futureDate = format(addDays(parseISO(startDate ?? ""), 7), "yyyy-MM-dd");
+
+    expect(markup).toMatch(
+      new RegExp(`name="increaseEndDate" value="${futureDate}"`),
+    );
+    expect(markup).toMatch(
+      new RegExp(`name="decreaseEndDate" value="${futureDate}"`),
+    );
   });
 
   it("offers daily-total and date endpoints for increase and decrease", () => {
