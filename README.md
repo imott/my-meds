@@ -6,9 +6,15 @@ calculation and presentation tool, not a prescribing tool.
 
 ## Current status
 
-This repository contains the initial React, TypeScript, and Vite scaffold.
-The schedule form and calculation logic have not been implemented, and the
-starter screen does not generate a schedule.
+The pure schedule domain engine is implemented and unit tested. It supports
+fixed daily changes and exact target-date progressions, validates clinician
+approval and quantity increments, and uses calendar-day date arithmetic.
+The React schedule form and results presentation have not yet been implemented.
+
+Target-date mode uses exact linear interpolation in permitted-increment units:
+the quantity difference in units must divide evenly by the number of calendar
+days. The engine never rounds or adjusts an endpoint when this condition is not
+met. This mathematical distribution is not a clinical recommendation.
 
 ## Local development
 
