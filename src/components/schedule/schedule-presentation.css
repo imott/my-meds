@@ -1,19 +1,44 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
 .schedule-page {
   min-height: 100vh;
-  padding: clamp(1.25rem, 4vw, 3.5rem) 1rem;
-  background: #f5f7f4;
+  padding:
+    max(1.25rem, env(safe-area-inset-top))
+    max(1rem, env(safe-area-inset-right))
+    max(2rem, env(safe-area-inset-bottom))
+    max(1rem, env(safe-area-inset-left));
+  background:
+    radial-gradient(ellipse at top left, #e6f1e9 0, transparent 38rem),
+    #f5f7f4;
   color: #17231d;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
     sans-serif;
 }
 
 .schedule-content {
-  width: min(100%, 56rem);
+  width: min(100%, 62rem);
   margin: 0 auto;
 }
 
 .schedule-page-header {
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.75rem;
 }
 
 .schedule-page-header h1 {
@@ -43,11 +68,12 @@
 .schedule-fieldset,
 .schedule-calendar-section,
 .schedule-list-section {
-  margin: 1.25rem 0;
+  margin: 0;
   padding: clamp(1rem, 3vw, 1.5rem);
   border: 1px solid #c8d7ce;
   border-radius: 0.85rem;
   background: #fff;
+  box-shadow: 0 2px 8px rgb(23 35 29 / 5%);
 }
 
 .schedule-safety-notice {
@@ -73,13 +99,13 @@
 
 .schedule-form {
   display: grid;
-  gap: 0.25rem;
+  gap: 1rem;
 }
 
 .schedule-fieldset {
   min-width: 0;
   display: grid;
-  gap: 1rem;
+  gap: 1.1rem;
 }
 
 .schedule-fieldset legend {
@@ -91,8 +117,8 @@
 
 .schedule-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1.1rem;
 }
 
 .schedule-field {
@@ -108,13 +134,13 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  min-height: 2.8rem;
-  padding: 0.6rem 0.7rem;
+  min-height: 3rem;
+  padding: 0.65rem 0.75rem;
   border: 1px solid #6a7d72;
   border-radius: 0.4rem;
   background: #fff;
   color: #17231d;
-  font: inherit;
+  font-size: 16px;
 }
 
 .schedule-field input:not([type="checkbox"]):not([type="radio"]):focus-visible,
@@ -139,16 +165,22 @@
   font-weight: 650;
 }
 
+.schedule-choice-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.55rem;
+}
+
 .schedule-choice-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   gap: 0.75rem;
 }
 
 .schedule-choice {
   display: flex;
   min-width: 0;
-  min-height: 2.8rem;
+  min-height: 3rem;
   align-items: center;
   gap: 0.65rem;
   padding: 0.65rem 0.8rem;
@@ -179,7 +211,7 @@
 }
 
 .schedule-starting-doses {
-  margin-top: 1rem;
+  margin-top: 0.25rem;
 }
 
 .schedule-help-text {
@@ -228,6 +260,11 @@
   font-weight: 700;
   text-align: center;
   cursor: pointer;
+}
+
+.schedule-form > .schedule-button {
+  width: 100%;
+  min-height: 3.25rem;
 }
 
 .schedule-button:hover {
@@ -397,6 +434,10 @@
   margin-top: 1.5rem;
 }
 
+.schedule-actions .schedule-button {
+  flex: 1 1 11rem;
+}
+
 .schedule-empty-state {
   padding: 1rem;
   border: 1px solid #c8d7ce;
@@ -417,8 +458,47 @@
 }
 
 @media (max-width: 36rem) {
+  .schedule-page {
+    padding:
+      max(0.75rem, env(safe-area-inset-top))
+      max(0.75rem, env(safe-area-inset-right))
+      max(1rem, env(safe-area-inset-bottom))
+      max(0.75rem, env(safe-area-inset-left));
+  }
+
+  .schedule-page-header {
+    margin-bottom: 1.1rem;
+  }
+
+  .schedule-page-header h1 {
+    font-size: clamp(1.8rem, 8vw, 2.25rem);
+  }
+
+  .schedule-safety-notice,
+  .schedule-summary,
+  .schedule-fieldset,
+  .schedule-calendar-section,
+  .schedule-list-section {
+    padding: 1rem;
+    border-radius: 0.7rem;
+  }
+
+  .schedule-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .schedule-summary-grid {
     grid-template-columns: 1fr;
+  }
+
+  .schedule-actions {
+    align-items: stretch;
+  }
+
+  .schedule-actions .schedule-button,
+  .schedule-actions .schedule-text-button {
+    width: 100%;
+    flex-basis: 100%;
   }
 
   .schedule-calendar-day {

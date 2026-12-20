@@ -18,6 +18,10 @@ decreases skip meals already at zero. The calendar lists only meals with a
 positive dose and can be printed by itself, as a chronological list, or as the
 whole results page.
 
+The setup date defaults to the clinician's local current date, and increase
+and decrease intervals default to every day. Starting-dose and dose-step
+values remain at zero until entered or changed by the clinician.
+
 ## Local development
 
 Requires nvm and Node.js 22.24.0, pinned in `.nvmrc`. If nvm is not installed,
